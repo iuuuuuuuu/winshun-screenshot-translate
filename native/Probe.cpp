@@ -235,6 +235,33 @@ void Probe::run(App& app,const QJsonObject& params)
         report["loadedModulePaths"]=modulePaths;report["runtimeDirectory"]=runtime;
         report["qtBundled"]=runtime.compare(QDir::cleanPath(QCoreApplication::applicationDirPath()+"/runtime"),Qt::CaseInsensitive)==0;
         report["startupMemory"]=memory();
+        if(params.value("probeOcrSettings").toBool()){
+            app.showSettings();app.configAction("home",{});pump(40);
+            check(app.m_configBackend.values.value("ocrLanguage")=="en","OCR defaults to English");
+            check(app.m_configBackend.values.value("ocrEngine")=="paddle","Paddle is the preferred optional engine");
+            check(!app.m_configBackend.values.value("ocrReady").toBool(),"no models are silently bundled or installed");
+            click(app.m_config.window,visualItem(app.m_config.window->contentItem(),"ocr-options"));pump(40);
+            check(app.m_config.window->property("ocrOptionsOpen").toBool(),"OCR controls expand");
+            auto english=visualItem(app.m_config.window->contentItem(),"ocr-language-en");
+            auto chinese=visualItem(app.m_config.window->contentItem(),"ocr-language-ch");
+            auto download=visualItem(app.m_config.window->contentItem(),"ocr-download-en");
+            check(english&&chinese&&download&&download->property("text").toString().contains("MB"),"language controls show remaining download size");
+            click(app.m_config.window,chinese);check(app.m_routingDraft.value("ocrLanguage")=="ch","language can be selected independently");
+            app.configAction("close",{});app.showSettings();check(app.m_routingDraft.value("ocrLanguage")=="en","cancel discards OCR choice");
+            app.configAction("ocrLanguage","latin");app.configAction("ocrEngine","windows");app.configAction("save",{});
+            app.configAction("close",{});app.showSettings();
+            check(app.m_routingDraft.value("ocrLanguage")=="latin"&&app.ocrOptions().windows,"saved OCR choice is used by recognition");
+            app.configAction("ocrLanguage","en");app.configAction("ocrEngine","paddle");app.configAction("save",{});
+            for(const auto size:{QSize(940,700),QSize(720,520)}){
+                app.m_config.window->resize(size);app.m_config.window->setProperty("ocrOptionsOpen",true);pump(50);
+                auto target=visualItem(app.m_config.window->contentItem(),"ocr-download-en");revealSettingsTarget(app.m_config.window,target);
+                const auto box=target->mapRectToScene(target->boundingRect());
+                check(QRectF(QPointF(),QSizeF(size)).contains(box),"OCR download remains reachable at narrow width");
+                app.m_config.window->grabWindow().save(out+QString("/ocr-settings-%1.png").arg(size.width()));
+            }
+            app.configAction("close",{});report["ocrSettings"]=true;report["passed"]=true;
+            atomicJson(out+"/report.json",report);QCoreApplication::exit(0);return;
+        }
         auto testSelectionHover=[&]{
             const auto originalSettings=app.m_settings;auto originalForeground=app.m_foreground;
             auto originalReader=app.m_readSelection;auto originalActiveReader=app.m_readActiveSelection;auto originalMouse=app.m_mouse;
@@ -1224,7 +1251,12 @@ void Probe::run(App& app,const QJsonObject& params)
             return resolveSelection([&]{return reader(p,target,cancel);},[](SelectionCopyMode){return SelectionCopyResult{};},cancel);
         };
         auto foregroundBefore=GetForegroundWindow();pump(50);
+        // The passive reader now requires an actually visible hit. Keep this
+        // private-desktop fixture above the settings window left by prior checks.
+        if(app.m_config.window)app.m_config.window->hide();
+        SetWindowPos(parent,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);pump(50);
         POINT editPoint{10,8};ClientToScreen(edit,&editPoint);
+        check(WindowFromPoint(editPoint)==edit,"passive EDIT fixture is visible at the pointer");
         app.m_iconTarget=edit;app.m_iconPoint={editPoint.x,editPoint.y};
         auto healthSnapshot=[&]{
             auto queue=app.m_services->queue(app.m_settings);
@@ -1242,7 +1274,11 @@ void Probe::run(App& app,const QJsonObject& params)
         app.m_icon.window->grabWindow().save(out+"/selection-icon.png");
         SendMessageW(edit,EM_SETSEL,0,11);
         click(app.m_icon.window,app.m_icon.window->findChild<QQuickItem*>("translate-selection-icon"));
-        check(until([&]{return !app.m_wordBackend.values.value("loading").toBool();}),"selection icon click translates");
+        const bool iconTranslated=until([&]{return app.m_wordSource=="Hello world"&&!app.m_wordBackend.values.value("loading").toBool()&&
+            !app.m_wordBackend.values.value("translatedText").toString().isEmpty();},6000);
+        report["iconClickState"]=QJsonObject{{"source",app.m_wordSource},{"status",app.m_wordBackend.values.value("status").toString()},
+            {"iconVisible",app.m_icon.window->isVisible()},{"targetValid",bool(IsWindow(app.m_iconTarget))}};
+        check(iconTranslated,"selection icon click translates");
         check(app.m_wordSource=="Hello world"&&!app.m_wordBackend.values.value("translatedText").toString().isEmpty()&&!app.m_icon.window->isVisible(),"icon confirms final selection instead of translating the early partial snapshot");
         app.closeWord();SendMessageW(edit,EM_SETSEL,0,5);app.m_iconTarget=edit;app.readIconSelection();
         check(until([&]{return app.m_icon.window->isVisible();},6000),"icon captures fallback before source clears selection");

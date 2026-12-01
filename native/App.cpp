@@ -204,6 +204,7 @@ void App::reclaimIdle()
     if(tick-m_idleSince<20000){m_idleTimer.start(int(20000-(tick-m_idleSince)));return;}
     if(!m_idleReleased){
         m_idleReleased=true;
+        releaseOcr();
         dispose(m_word);dispose(m_bar);dispose(m_status);dispose(m_text);dispose(m_menu);dispose(m_config);dispose(m_panel);dispose(m_icon);dispose(m_historyView);
         m_original={};m_translated={};m_blocks.clear();m_data={};m_drafts={};m_tests.clear();m_testCancels.clear();
         m_pinBackend.update({{"translatedText",""},{"sourceText",""},{"provider",""},{"providerNote",""}});
@@ -727,7 +728,7 @@ void App::recognizePin()
 {
     m_pinBackend.update({{"loadingStage","recognize"}});
     status(m_chinese?"正在识别文字…":"Recognizing text…");auto image=m_original;auto cancel=m_cancel;auto epoch=m_epoch;
-    background([image,cancel]{return recognize(image,cancel);},[this,cancel,epoch](QList<Block> blocks,QString error){
+    background([image,cancel,options=ocrOptions()]{return recognizeWithOcr(image,cancel,options);},[this,cancel,epoch](QList<Block> blocks,QString error){
         if(!m_pin||cancel->load()||epoch!=m_epoch)return;
         if(!error.isEmpty()||blocks.isEmpty()){status(error.isEmpty()?"没有识别到文字":error,false);m_busy=false;return;}
         m_blocks=blocks;QStringList parts;for(auto b:blocks)parts<<b.text;
@@ -906,7 +907,7 @@ void App::textFlow(const QString& command,bool retry)
             openWord("ocr",point);m_wordBackend.update({{"loading",false},{"status",failure(e)}});return;
         }
         openWord("ocr",point);cancel=m_wordCancel;auto activeEpoch=m_wordEpoch;
-        background([image,cancel,at=point-crop.topLeft()]{return recognizeAt(image,cancel,at);},
+        background([image,cancel,at=point-crop.topLeft(),options=ocrOptions()]{return recognizeAtWithOcr(image,cancel,at,options);},
             [this,cancel,activeEpoch,crop,point](Block word,QString error){
                 if(activeEpoch!=m_wordEpoch||cancel->load())return;
                 if(!error.isEmpty()||word.text.isEmpty()){
@@ -1581,6 +1582,37 @@ void App::publishDictionary()
         {"dictionaryDownloading",bool(m_dictionaryCancel)},{"dictionaryReceived",m_dictionaryReceived},
         {"dictionarySize",m_dictionarySource.size},{"dictionaryMessage",m_dictionaryMessage}});
 }
+OcrOptions App::ocrOptions() const
+{
+    auto routing=m_services->routing();
+    return {m_services->directory(),ocrLanguage(routing.value("ocrLanguage").toString("en")),routing.value("ocrEngine").toString()=="windows"};
+}
+void App::publishOcr()
+{
+    const auto language=ocrLanguage(m_routingDraft.value("ocrLanguage").toString("en"));
+    const auto rows=ocrLanguages(m_services->directory());bool ready=false;
+    for(auto row:rows)if(row.toObject().value("id").toString()==language)ready=row.toObject().value("ready").toBool();
+    m_configBackend.update({{"ocrLanguages",rows.toVariantList()},{"ocrLanguage",language},
+        {"ocrEngine",m_routingDraft.value("ocrEngine").toString("paddle")},{"ocrReady",ready},
+        {"ocrDownloading",m_ocrDownloading},{"ocrReceived",m_ocrReceived},{"ocrTotal",m_ocrTotal},{"ocrMessage",m_ocrMessage}});
+}
+void App::startOcrDownload(const QString& language)
+{
+    if(m_ocrCancel)return;if(ocrLanguage(language)!=language)return;
+    used();auto cancel=token();m_ocrCancel=cancel;m_ocrDownloading=language;m_ocrReceived=m_ocrTotal=0;m_ocrMessage.clear();publishOcr();
+    auto directory=m_services->directory(),proxy=m_settings.value("proxy").toString();QPointer<App> self(this);
+    background([directory,proxy,cancel,language,self]{QElapsedTimer throttle;throttle.start();
+        downloadOcr(directory,language,proxy,cancel,[&](qint64 received,qint64 total){
+            if(received!=total&&throttle.elapsed()<100)return;throttle.restart();
+            QMetaObject::invokeMethod(qApp,[self,cancel,received,total]{if(!self||self->m_ocrCancel!=cancel)return;
+                self->m_ocrReceived=received;self->m_ocrTotal=total;self->publishOcr();},Qt::QueuedConnection);
+        });return true;
+    },[self,cancel](bool,QString error){if(!self||self->m_ocrCancel!=cancel)return;
+        self->m_ocrCancel.reset();self->m_ocrDownloading.clear();self->m_ocrMessage=error.isEmpty()?
+            (self->m_chinese?"下载完成；选择语言后保存即可使用":"Download complete. Select a language and save to use it."):error;
+        self->publishOcr();self->used();
+    });
+}
 void App::startDictionaryDownload()
 {
     if(m_dictionaryCancel)return;
@@ -1625,6 +1657,10 @@ void App::configAction(const QString& name,const QVariant& value)
         else if(name=="home"){m_configBackend.update({{"home",true}});publishTests();}
         else if(name=="refreshQueue")publishTests();
         else if(name=="downloadDictionary")startDictionaryDownload();
+        else if(name=="downloadOcr")startOcrDownload(value.toString());
+        else if(name=="cancelOcr"){if(m_ocrCancel)m_ocrCancel->store(true);}
+        else if(name=="ocrLanguage"){m_routingDraft[name]=ocrLanguage(value.toString());publishOcr();}
+        else if(name=="ocrEngine"){m_routingDraft[name]=value.toString()=="windows"?"windows":"paddle";publishOcr();}
         else if(name=="cancelDictionary"){
             if(m_dictionaryCancel)m_dictionaryCancel->store(true);
         }
@@ -1721,6 +1757,7 @@ void App::pumpTests()
 }
 void App::publishTests()
 {
+    publishOcr();
     publishDictionary();
     QVariantList aiTests;int aiComplete=0,aiSuccess=0,aiFailed=0;bool aiRunning=false,aiWaiting=false;qint64 aiChecked=0;
     for(auto& [id,test]:m_tests)if(id.startsWith("ai:")){

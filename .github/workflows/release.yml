@@ -69,6 +69,15 @@ jobs:
           if ($LASTEXITCODE) { throw '原生界面验证失败' }
           python -X utf8 -B native/test_native.py --build "$env:RUNNER_TEMP\native-build" --runtime "$pwd\.test-output\selection-release\runtime" --selection-hover --output .test-output/hover-release
           if ($LASTEXITCODE) { throw '悬停翻译验证失败' }
+      - name: 验证可下载英文 OCR 和语言设置
+        shell: pwsh
+        run: |
+          python -m pip install Pillow
+          if ($LASTEXITCODE) { throw 'OCR 测试依赖安装失败' }
+          python -X utf8 -B native/test_ocr.py --build "$env:RUNNER_TEMP/native-build" --runtime "$pwd/.test-output/selection-release/runtime" --data "$env:RUNNER_TEMP/ocr-data" --download --paddle-only --output .test-output/ocr-release
+          if ($LASTEXITCODE) { throw '真实 GitHub OCR 下载和识别验证失败' }
+          python -X utf8 -B native/test_native.py --build "$env:RUNNER_TEMP/native-build" --runtime "$pwd/.test-output/selection-release/runtime" --ocr-settings --output .test-output/ocr-settings-release
+          if ($LASTEXITCODE) { throw 'OCR 设置界面验证失败' }
       - name: 验证滚动条与隐藏输入框不会触发划词图标
         shell: pwsh
         run: |
@@ -100,6 +109,8 @@ jobs:
             .test-output/hover-release/
             .test-output/passive-release/
             .test-output/firefox-passive-release/
+            .test-output/ocr-release/
+            .test-output/ocr-settings-release/
       - name: 保留安装包、校验值与开发验证程序
         if: always() && steps.package.outcome == 'success'
         uses: actions/upload-artifact@v4

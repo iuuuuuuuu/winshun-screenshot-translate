@@ -1,5 +1,21 @@
 # Shared UI licenses
 
+## Optional PaddleOCR and ONNX Runtime
+
+PP-OCRv5 mobile models originate from PaddlePaddle/PaddleOCR (Apache-2.0) and the
+RapidAI/RapidOCR ONNX distribution (Apache-2.0). Character dictionaries are extracted
+from model metadata. The native preprocessing and decoder follow these projects;
+models and ONNX Runtime are optional downloads, separate from the plugin package.
+
+ONNX Runtime 1.24.4 is Copyright (c) Microsoft Corporation, MIT licensed. Its headers
+are included in the source; the CPU DLLs are distributed unchanged from Microsoft's
+official NuGet package. See `native/OCR.md` and `data/ocr-models.json` in the plugin
+package for provenance and exact hashes (`native/ocr-models.json` in source).
+
+Full license texts and notices are retained in `licenses/PaddleOCR-Apache-2.0.txt`,
+`licenses/RapidOCR-Apache-2.0.txt`, `licenses/ONNXRuntime-LICENSE` and
+`licenses/ONNXRuntime-ThirdPartyNotices.txt` (`native/licenses/` in source).
+
 ## ECDICT 离线词库
 
 来源：skywind3000/ECDICT，固定提交 `39cfb9672c0906b63569e0453c2e6abfb9ab182a`，采用 MIT 许可。

@@ -9,7 +9,7 @@
 #include <vector>
 #include "vendor/capture/SmartRedact.h"
 namespace st {
-struct Block { QString text; QRectF box; double glyphHeight=16; int ocrLine=0; double fontPixels=0; };
+struct Block { QString text; QRectF box; double glyphHeight=16; int ocrLine=0; double fontPixels=0; bool spaceBefore=false; int rotation=0; };
 QList<Block> filterUiIcons(const QImage& image, const QList<Block>& words);
 QList<Block> groupWords(QList<Block> words, const QImage* image=nullptr);
 QString screenshotTranslationText(const QString& text);

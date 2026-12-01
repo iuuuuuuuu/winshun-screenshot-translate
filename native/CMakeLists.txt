@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(ScreenshotTranslate VERSION 0.4.42 LANGUAGES CXX)
+project(ScreenshotTranslate VERSION 0.4.43 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick)
@@ -18,7 +18,7 @@ add_executable(ScreenshotTranslate Launcher.cpp)
 set_target_properties(ScreenshotTranslate PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY MultiThreaded)
 target_link_libraries(ScreenshotTranslate PRIVATE version)
 qt_add_library(ScreenshotTranslateApp SHARED
-    Main.cpp App.cpp AppHistory.cpp App.h WindowSizeMemory.cpp WindowSizeMemory.h History.cpp History.h TextTools.cpp TextTools.h Speech.cpp Speech.h Services.cpp Services.h AiStream.cpp AiStream.h Dictionary.cpp Dictionary.h Http.cpp Http.h Desktop.cpp SelectionContext.cpp Desktop.h FirefoxSelection.cpp FirefoxSelection.h SelectionCopy.cpp SelectionCopy.h Probe.cpp Probe.h
+    Main.cpp App.cpp AppHistory.cpp App.h WindowSizeMemory.cpp WindowSizeMemory.h History.cpp History.h TextTools.cpp TextTools.h Speech.cpp Speech.h Services.cpp Services.h AiStream.cpp AiStream.h Dictionary.cpp Dictionary.h Http.cpp Http.h Download.cpp Download.h Ocr.cpp OcrAssets.cpp Ocr.h Desktop.cpp SelectionContext.cpp Desktop.h FirefoxSelection.cpp FirefoxSelection.h SelectionCopy.cpp SelectionCopy.h Probe.cpp Probe.h
     vendor/protocol/Protocol.cpp vendor/protocol/Protocol.h
     vendor/capture/PinWindow.cpp vendor/capture/PinTools.cpp vendor/capture/Geometry.cpp
     vendor/capture/SmartRedact.cpp
@@ -64,11 +64,13 @@ qt_add_resources(ScreenshotTranslateApp "probe-fixtures" PREFIX "/fixtures" BASE
     FILES fixtures/ocr-word.png fixtures/ocr-spaces.png fixtures/ocr-mixed-chinese.png fixtures/ocr-mixed-english.png
         fixtures/ocr-wrapped-chinese.png fixtures/ocr-wrapped-english.png)
 option(BUILD_NATIVE_TESTS "Build native integration test driver" ON)
+qt_add_resources(ScreenshotTranslateApp "ocr-catalog" PREFIX "/ocr" FILES ocr-models.json)
 if(BUILD_NATIVE_TESTS)
-    qt_add_executable(native_tests Tests.cpp ContextTests.cpp SelectionCopyTests.cpp SelectionCopyReleaseTests.cpp Services.cpp AiStream.cpp History.cpp TextTools.cpp Speech.cpp Dictionary.cpp Http.cpp Desktop.cpp SelectionContext.cpp FirefoxSelection.cpp SelectionCopy.cpp
+    qt_add_executable(native_tests Tests.cpp OcrTests.cpp ContextTests.cpp SelectionCopyTests.cpp SelectionCopyReleaseTests.cpp Services.cpp AiStream.cpp History.cpp TextTools.cpp Speech.cpp Dictionary.cpp Http.cpp Download.cpp Ocr.cpp OcrAssets.cpp Desktop.cpp SelectionContext.cpp FirefoxSelection.cpp SelectionCopy.cpp
         vendor/capture/PinWindow.cpp vendor/capture/PinTools.cpp vendor/capture/Geometry.cpp vendor/capture/SmartRedact.cpp)
     target_include_directories(native_tests PRIVATE vendor/capture)
     target_compile_definitions(native_tests PRIVATE ST_SELECTION_COPY_TESTS)
+    qt_add_resources(native_tests "ocr-catalog-test" PREFIX "/ocr" FILES ocr-models.json)
     target_link_libraries(native_tests PRIVATE Qt6::Gui windowsapp ole32 oleaut32 oleacc user32 gdi32 imm32 crypt32 winhttp elscore sapi)
 endif()
 

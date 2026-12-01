@@ -1,4 +1,6 @@
-# 截图翻译 0.4.42：原生版构建与验证
+# 截图翻译 0.4.43：原生版构建与验证
+
+0.4.43 接入可选 PP-OCRv5 移动版和 ONNX Runtime CPU，默认英文，其他语言由用户选择下载。模型与运行库从 `ocr-models-v1` 下载，包内不含权重或 Python。来源、许可、体积与专项测试见 [OCR.md](OCR.md)。未下载或识别失败时保留 Windows OCR 回退；下载共用代理、取消和 SHA-256 校验，加载时重新核验 DLL/模型并锁定文件。
 
 0.4.42 将自动小译读取与主动取词分开：`passive` 模式只检查鼠标命中的控件及其祖先，拒绝滚动条、分隔线、隐藏/密码字段和空选区，并校验可见选中文字的位置。UIA 先检查首尾单字符，避免长选区的 `RangeFromPoint` 超时；Firefox IA2 使用字符偏移与屏幕坐标。主动取词仍保留原有完整读取与兼容回退。
 
@@ -37,8 +39,8 @@
 Firefox 选区回归：`python -B native/test_selection_firefox.py --driver <geckodriver.exe> --firefox <firefox.exe> --build <build-or-stage> --output <report-dir>`。需要开发环境的 requests；使用独立桌面、全新浏览器配置和本地合成文本，检查首次读取、未重新划词的重复读取、无关输入框焦点、主屏/副屏及辅助进程退出。`--without-primer` 用于复现未提前启用接口时的漏报。`--native-copy --icon-click --case mouse-shadow-forward --case mouse-shadow-reverse` 使用测试浏览器的受信任鼠标事件复现跨 Shadow DOM 拖选，分别验证完整复制、小译和快捷键共用流程；主动复制会短暂使用并还原现有剪贴板，测试只记录原内容的校验值。普通回归仍为只读。辅助进程只准备 Firefox 文档接口，不修改浏览器设置或复制文字；日志默认关闭，`ST_SELECTION_TRACE=1` 仅记录读取阶段和耗时。
 
 原生 C++ / Qt Quick 版本，运行时不需要 Python、PySide6、PowerShell OCR 脚本或另装 Qt。
-小型启动器从 WinShun runner 提供的 `WS_QT_DIR` 加载宿主 Qt，系统 Windows OCR 在后台线程识别图片。
-支持 Windows 10/11 x64、WinShun 0.23.0+ 和至少一种 Windows OCR 语言包。
+小型启动器从 WinShun runner 提供的 `WS_QT_DIR` 加载宿主 Qt，本机 OCR 在后台线程识别图片。
+支持 Windows 10/11 x64、WinShun 0.23.0+；使用 Windows OCR 回退时需要已安装相应的系统语言包。
 构建使用 Qt 6.12.0 公共 API；运行时接受宿主 Qt 6.12.x，禁止从 PATH 或旧版随包 Qt 回退。
 
 原生 EXE / DLL 按官方“未审核的原生插件”类别提交，最低宿主版本为 0.23.0。
@@ -50,7 +52,7 @@ Firefox 选区回归：`python -B native/test_selection_firefox.py --driver <gec
 ## 安装和回退
 
 在 WinShun 设置 → 插件 → 从压缩包安装，选择
-`iuuuuuuuu.screenshot-translate-0.4.42.wsplugin`。运行时不检查或启动 Python。
+`iuuuuuuuu.screenshot-translate-0.4.43.wsplugin`。运行时不检查或启动 Python。
 包内包括启动器、应用 DLL、少量 Visual C++ 依赖、许可和文档；DLL 内包含 QML 控件与授权图标字体。
 现有渠道、热键、代理、偏好和 DPAPI 密钥格式保持兼容，不迁移或删除用户的数据目录。
 

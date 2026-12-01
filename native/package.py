@@ -53,6 +53,8 @@ def main():
     dictionary.with_suffix('.bin.sha256').write_text(dictionary_info['sha256']+'  '+dictionary.name+'\n', encoding='utf-8')
     (stage/'native').mkdir()
     shutil.copy2(root/'native/README.md', stage/'native/README.md')
+    shutil.copy2(root/'native/OCR.md', stage/'native/OCR.md')
+    shutil.copy2(root/'native/ocr-models.json', stage/'data/ocr-models.json')
     (stage/'.screenshots').mkdir()
     for name in ('word-0.4.5.png', 'settings-0.4.5.png', 'toolbar-0.4.5.png', 'ecdict-0.4.5.png',
                  'word-adaptive-0.4.6.png', 'text-adaptive-0.4.6.png',
@@ -71,6 +73,7 @@ def main():
         'sourceUrl': f'https://github.com/iuuuuuuuu/winshun-screenshot-translate/tree/{commit}',
         'qtVersion': '6.12.0', 'qtBundled': False, 'qtProvider': 'host', 'minWinShun': '0.23.0', 'pythonRequired': False,
         'dictionaryBundled': False, 'dictionaryAsset': dictionary.name, 'dictionarySha256': dictionary_info['sha256'],
+        'ocrBundled': False, 'ocrDefaultLanguage': 'en', 'ocrRelease': 'ocr-models-v1',
         'buildWorkflow': '原生构建与打包', 'runtime': 'Windows x64 / MSVC / WinShun host Qt 6.12.x',
     }, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
     files = {p.relative_to(stage).as_posix(): p for p in stage.rglob('*') if p.is_file()}

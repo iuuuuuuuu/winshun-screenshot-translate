@@ -4,6 +4,7 @@
 #include "PinWindow.h"
 #include "Protocol.h"
 #include "Dictionary.h"
+#include "Ocr.h"
 #include "History.h"
 #include "Speech.h"
 #include <QQmlEngine>
@@ -200,6 +201,12 @@ private:
     int m_testRunning=0;
     bool m_batch=false;
     Cancel m_dictionaryCancel;
+    Cancel m_ocrCancel;
+    QString m_ocrMessage,m_ocrDownloading;
+    qint64 m_ocrReceived=0,m_ocrTotal=0;
+    void publishOcr();
+    void startOcrDownload(const QString& language);
+    OcrOptions ocrOptions() const;
     QString m_dictionaryMessage;
     qint64 m_dictionaryReceived=0;
     DictionarySource m_dictionarySource=dictionarySource();

@@ -73,6 +73,19 @@ class Server(http.server.BaseHTTPRequestHandler):
     def respond(self):
         path = urllib.parse.urlsplit(self.path).path
         counts[path] = counts.get(path, 0) + 1
+        if path.startswith('/ocr-download'):
+            if path.endswith('redirect'):
+                self.send_response(302);self.send_header('Location','/ocr-download-good');self.end_headers();self.wfile.write(b'redirect body');return
+            if path.endswith('unsafe'):
+                self.send_response(302);self.send_header('Location','http://example.com/not-allowed');self.end_headers();return
+            self.send_response(200);self.end_headers()
+            body=b'OCR-asset-fixture\n'*4096
+            if path.endswith('truncated'):body=body[:7]
+            if path.endswith('oversized'):body+=b'too much'
+            for offset in range(0,len(body),512):
+                self.wfile.write(body[offset:offset+512]);self.wfile.flush()
+                if path.endswith('slow'):time.sleep(.01)
+            return
         if path.endswith('/models'):
             assert self.command == 'GET'
             auth = self.headers.get('Authorization')
@@ -279,7 +292,7 @@ def launch(program, args, data, output, initial=None, gpu=False):
                WS_APP_DIR=str(host), WS_QT_DIR=str(host), WS_QT_QML_DIR=str(host / "qml"), WS_DATA_DIR=str(data), QT_PLUGIN_PATH=str(host), QML_IMPORT_PATH=str(host / "qml"),
                QT_QPA_PLATFORM="windows")
     for key in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "OPENAPI_TRANSLATE_PROXY", "PYTHONPATH", "PYTHONHOME", "QT_SCALE_FACTOR"):
-        if "--dictionary-download" in args and key.endswith("PROXY"):
+        if any(a in args for a in ("--dictionary-download","--ocr-download")) and key.endswith("PROXY"):
             continue  # Public GitHub validation follows the user's existing network route.
         env.pop(key, None)
     if gpu:
@@ -301,7 +314,7 @@ def launch(program, args, data, output, initial=None, gpu=False):
                 process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": initial}).encode()+b"\n")
                 process.stdin.flush()
             try:
-                code = process.wait(timeout=660 if "--dictionary-download" in args else 180 if initial else 75)
+                code = process.wait(timeout=660 if any(a in args for a in ("--dictionary-download","--ocr-download")) else 180 if initial or "--paddle-selftest" in args else 75)
             except subprocess.TimeoutExpired:
                 process.kill();process.wait();reader.join(5);process.close()
                 raise RuntimeError("Native private probe timed out")
@@ -337,7 +350,7 @@ def main():
         if "--ocr-image" in sys.argv:
             source=Path(sys.argv[sys.argv.index("--ocr-image")+1]).resolve()
             options=[]
-            for key in ("--ocr-scale","--ocr-points","--ocr-preview"):
+            for key in ("--ocr-scale","--ocr-points","--ocr-preview","--paddle-data","--paddle-language"):
                 if key in sys.argv:options.extend([key,sys.argv[sys.argv.index(key)+1]])
             launch(build/"native_tests.exe",["--ocr-image",str(source),*options],data,out)
             print((out/"stdout.jsonl").read_text(encoding="utf-8"))
@@ -406,10 +419,15 @@ def main():
                 "probePointerFixtures":pointer_fixtures, "probeDictionaryEndpoint":base,
                 "probeMemory":"--memory" in sys.argv, "probeWindowFrame":"--window-frame" in sys.argv,
                 "probeWordPopup":"--word-popup" in sys.argv, "probeSettings":"--settings" in sys.argv,
-                "probeAiModels":"--ai-models" in sys.argv, "probeSelectionHover":"--selection-hover" in sys.argv
+                "probeAiModels":"--ai-models" in sys.argv, "probeSelectionHover":"--selection-hover" in sys.argv,
+                "probeOcrSettings":"--ocr-settings" in sys.argv
             }, "--gpu" in sys.argv)
             report=json.loads((out/"report.json").read_text(encoding="utf-8"))
             assert report["passed"], report
+            if "--ocr-settings" in sys.argv:
+                print(json.dumps({k:v for k,v in report.items() if k in ("ocrSettings","passed","qtVersion","pythonLoaded")},ensure_ascii=True))
+                server.shutdown()
+                return
             if "--selection-hover" in sys.argv:
                 print(json.dumps({k:v for k,v in report.items() if k.startswith("selectionHover") or k in ("passed","qtVersion","pythonLoaded")},ensure_ascii=True))
                 server.shutdown()

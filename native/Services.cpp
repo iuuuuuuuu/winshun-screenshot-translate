@@ -124,6 +124,8 @@ QJsonObject normalizedRouting(const QJsonObject& value)
     for(auto p:providers){const int adjustment=std::clamp(stored.value(p).toInt(),-10000,10000);if(adjustment)adjustments[p]=adjustment;}
     const auto language=value.value("selectionIconDefaultLanguage").toString("auto");
     return {{"mode",value.value("mode").toString()=="auto"?"auto":"manual"},{"order",array(order)},{"adjustments",adjustments},
+        {"ocrEngine",value.value("ocrEngine").toString()=="windows"?"windows":"paddle"},
+        {"ocrLanguage",value.value("ocrLanguage").toString("en")},
         {"aiContextEnabled",value.value("aiContextEnabled").toBool(false)},
         {"aiContextMaxChars",QList<int>{200,600,1000}.contains(value.value("aiContextMaxChars").toInt(600))?value.value("aiContextMaxChars").toInt(600):600},
         {"selectionIconEnabled",value.value("selectionIconEnabled").toBool(true)},

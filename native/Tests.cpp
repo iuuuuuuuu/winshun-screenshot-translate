@@ -2,6 +2,9 @@
 #include "SelectionCopy.h"
 #include "Services.h"
 #include "Dictionary.h"
+#include "Ocr.h"
+#include "Download.h"
+#include <QCryptographicHash>
 #include "AiStream.h"
 #include "History.h"
 #include "TextTools.h"
@@ -23,6 +26,7 @@
 #include <cstdio>
 #include <stdexcept>
 namespace st {void testSelectionPolicy();bool testNativeSelectionCopy();void testSelectionRelease();int testSelectionCopyChild();}
+int testPaddleOcr(const QString& directory);
 namespace {
 void checkPhrases()
 {
@@ -30,6 +34,21 @@ void checkPhrases()
     QList<st::Block> words{{"Read",{10,10,42,20},20},{"this",{58,10,36,20},20},
         {"sentence.",{100,10,86,20},20},{"Next",{194,10,42,20},20},{"one!",{242,10,36,20},20},
         {"Other column",{400,10,120,20},20},{"Other row",{10,45,100,20},20}};
+    QList<st::Block> spaced{{"Read",{0,0,40,20},20},{"this",{40,0,30,20},20,0,0,true}};
+    check(st::groupWords(spaced).front().text=="Read this"&&st::phraseAt(spaced,{10,10}).text=="Read this",
+        "model word spaces survive adjacent estimated character boxes");
+    for(bool dark:{false,true}){
+        QImage arrow(170,40,QImage::Format_RGB32);arrow.fill(dark?Qt::black:Qt::white);
+        QPainter p(&arrow);p.setPen(QPen(dark?Qt::white:Qt::black,1));
+        p.drawLine(55,20,75,20);p.drawLine(71,16,75,20);p.drawLine(71,24,75,20);p.end();
+        QList<st::Block> marks{{"boot",{5,10,42,20},20},{QString(QChar(0x516E)),{54,15,23,11},11},{"login",{84,10,50,20},20}};
+        auto grouped=st::groupWords(marks,&arrow);
+        check(grouped.size()==1&&grouped[0].text==QString::fromUtf8("boot → login"),"thin graphical arrow is restored between English words");
+        QImage chinese(arrow.size(),QImage::Format_RGB32);chinese.fill(dark?Qt::black:Qt::white);
+        QPainter ink(&chinese);ink.setPen(dark?Qt::white:Qt::black);QFont font("Microsoft YaHei UI");font.setPixelSize(18);ink.setFont(font);ink.drawText(55,27,QString(QChar(0x516E)));ink.end();
+        marks[1].box={54,10,23,20};
+        check(st::groupWords(marks,&chinese).front().text.contains(QChar(0x516E)),"real Chinese glyph is never replaced by arrow heuristic");
+    }
     for(auto at:{QPointF(20,20),QPointF(72,20),QPointF(160,20)}){
         auto phrase=st::phraseAt(words,at);
         check(phrase.text=="Read this sentence.","pointer phrase keeps complete sentence at either end");
@@ -431,24 +450,43 @@ int main(int argc,char** argv)
             std::puts(QJsonDocument(QJsonObject{{"passed",true},{"sentences",160},{"firstMs",first},{"totalMs",elapsed},
                 {"repeatMs",repeat},{"paragraphMs",timer.elapsed()}}).toJson(QJsonDocument::Compact).constData());return 0;
         }
+        if(args.contains("--paddle-selftest")){
+            std::exception_ptr failure;int code=1;
+            std::thread worker([&]{try{code=testPaddleOcr(args.value(args.indexOf("--paddle-selftest")+1));}catch(...){failure=std::current_exception();}});
+            worker.join();if(failure)std::rethrow_exception(failure);return code;
+        }
+        if(args.contains("--ocr-download")){
+            const auto directory=args.value(args.indexOf("--ocr-download")+1);
+            st::downloadOcr(directory,"en",{},std::make_shared<std::atomic_bool>(false));
+            std::puts("{\"passed\":true,\"githubOcrDownload\":true}");return 0;
+        }
         if(args.contains("--ocr-image")){
             QElapsedTimer ocrTimer;ocrTimer.start();
             QImage image(args.value(args.indexOf("--ocr-image")+1));
             if(image.isNull())throw std::runtime_error("OCR diagnostic image unavailable");
             QList<st::Block> words;std::exception_ptr error;
+            st::OcrOptions ocrOptions;
+            if(args.contains("--paddle-data"))ocrOptions.directory=args.value(args.indexOf("--paddle-data")+1);
+            if(args.contains("--paddle-language"))ocrOptions.language=args.value(args.indexOf("--paddle-language")+1);
+            auto readOcr=[&](bool grouped){
+                auto cancel=std::make_shared<std::atomic_bool>(false);
+                if(!ocrOptions.directory.isEmpty()){
+                    auto found=st::recognizePaddle(image,cancel,ocrOptions);
+                    return grouped?st::groupOcrWords(image,found):found;
+                }
+                return st::recognize(image,cancel,grouped,args.contains("--ocr-scale")?args.value(args.indexOf("--ocr-scale")+1).toDouble():2.);
+            };
             std::thread worker([&]{
-                try{words=st::recognize(image,std::make_shared<std::atomic_bool>(false),false,
-                    args.contains("--ocr-scale")?args.value(args.indexOf("--ocr-scale")+1).toDouble():2.);}
+                try{words=readOcr(false);}
                 catch(...){error=std::current_exception();}
             });worker.join();if(error)std::rethrow_exception(error);
             QJsonArray found;
             for(auto word:words)found.append(QJsonObject{{"text",word.text},
                 {"box",QJsonArray{word.box.x(),word.box.y(),word.box.width(),word.box.height()}},
-                {"phrase",st::phraseAt(words,word.box.center()).text}});
+                {"phrase",ocrOptions.directory.isEmpty()?st::phraseAt(words,word.box.center()).text:st::paddlePhraseAt(image,words,word.box.center()).text}});
             const auto rawMs=ocrTimer.elapsed();ocrTimer.restart();
             QList<st::Block> blocks;
-            std::thread groupedReader([&]{try{blocks=st::recognize(image,std::make_shared<std::atomic_bool>(false),true,
-                args.contains("--ocr-scale")?args.value(args.indexOf("--ocr-scale")+1).toDouble():2.);}catch(...){error=std::current_exception();}});
+            std::thread groupedReader([&]{try{blocks=readOcr(true);}catch(...){error=std::current_exception();}});
             groupedReader.join();if(error)std::rethrow_exception(error);const auto groupedMs=ocrTimer.elapsed();QJsonArray grouped;
             for(const auto& block:blocks)grouped.append(QJsonObject{{"text",block.text},{"fontPixels",block.fontPixels},
                 {"box",QJsonArray{block.box.x(),block.box.y(),block.box.width(),block.box.height()}}});
@@ -466,7 +504,8 @@ int main(int argc,char** argv)
                 std::thread reader([&]{try{
                     for(auto pair:args.value(args.indexOf("--ocr-points")+1).split(';')){
                         auto xy=pair.split(',');QPointF at(xy.value(0).toDouble(),xy.value(1).toDouble());QElapsedTimer elapsed;elapsed.start();
-                        auto phrase=st::recognizeAt(image,std::make_shared<std::atomic_bool>(false),at);
+                        auto phrase=ocrOptions.directory.isEmpty()?st::recognizeAt(image,std::make_shared<std::atomic_bool>(false),at)
+                            :st::recognizeAtWithOcr(image,std::make_shared<std::atomic_bool>(false),at,ocrOptions);
                         pointed.append(QJsonObject{{"point",QJsonArray{at.x(),at.y()}},{"text",phrase.text},{"ms",double(elapsed.elapsed())},
                             {"box",QJsonArray{phrase.box.x(),phrase.box.y(),phrase.box.width(),phrase.box.height()}}});
                     }
@@ -650,6 +689,33 @@ int main(int argc,char** argv)
             legacyDefaults.save({{"deepseek",QJsonObject{{"apiKey","secret"}}}});legacyDefaults.migrateAi({{"provider","deepseek"}});
             if(legacyDefaults.profile("ai").value("endpoint")!="https://api.deepseek.com"||legacyDefaults.profile("ai").value("model")!="deepseek-flash")throw std::runtime_error("legacy AI defaults retained");
             QTemporaryDir dictionaryDir;st::Services dictionary(dictionaryDir.path());
+            {
+                const QByteArray bytes=QByteArray("OCR-asset-fixture\n").repeated(4096);
+                const auto sha=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+                const auto path=dictionaryDir.path()+"/ocr-test/asset.bin";
+                st::DownloadSource source{base+"/ocr-download-redirect",sha,bytes.size()};
+                st::downloadVerified(path,source,{},freshCancel());
+                auto installed=[&]{QFile file(path);if(!file.open(QIODevice::ReadOnly))return QByteArray();return file.readAll();};
+                if(installed()!=bytes)throw std::runtime_error("OCR redirect download did not preserve exact bytes");
+                for(auto suffix:{"truncated","oversized","unsafe","good"}){
+                    auto bad=source;bad.url=base+"/ocr-download-"+suffix;if(QString(suffix)=="good")bad.sha256=QString(64,'0');
+                    bool failed=false;try{st::downloadVerified(path,bad,{},freshCancel());}catch(...){failed=true;}
+                    if(!failed||installed()!=bytes)throw std::runtime_error("OCR download failure replaced installed asset");
+                }
+                auto stopped=freshCancel();source.url=base+"/ocr-download-slow";bool failed=false;
+                try{st::downloadVerified(path,source,{},stopped,[&](qint64,qint64){stopped->store(true);});}catch(...){failed=true;}
+                if(!failed||installed()!=bytes)throw std::runtime_error("OCR canceled download replaced installed asset");
+                const auto routing=dictionary.routing();
+                if(routing.value("ocrLanguage")!="en"||routing.value("ocrEngine")!="paddle"||st::ocrAvailable({dictionaryDir.path(),"en"}))
+                    throw std::runtime_error("OCR must default to English with no bundled models");
+                auto changed=routing;changed["ocrLanguage"]="latin";changed["ocrEngine"]="windows";dictionary.save({},changed);
+                st::Services reopened(dictionaryDir.path());if(reopened.routing().value("ocrLanguage")!="latin"||reopened.routing().value("ocrEngine")!="windows")
+                    throw std::runtime_error("OCR choice was not persisted");
+                auto rows=st::ocrLanguages(dictionaryDir.path());
+                if(rows.size()!=12||st::ocrLanguage("unknown")!="en")throw std::runtime_error("OCR language catalog defaults");
+                for(auto row:rows)if(row.toObject().value("ready").toBool()||row.toObject().value("remaining").toInteger()<=0)
+                    throw std::runtime_error("missing OCR language incorrectly ready");
+            }
             dictionary.save({{"zvo",QJsonObject{{"endpoint",base+"/zvo"}}}});
             if(st::dictionaryAvailable(dictionaryDir.path()))throw std::runtime_error("fresh package must not bundle the dictionary");
             auto noDictionary=dictionary.translate({{"provider","ecdict"},{"fallbackEnabled",true}},{"hello"},"en","zh",freshCancel());

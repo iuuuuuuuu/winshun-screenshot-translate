@@ -79,7 +79,7 @@ QList<Block> scriptWords(const QList<Block>& words)
         for(int i=0;i+1<starts.size();++i){
             auto text=word.text.mid(starts[i],starts[i+1]-starts[i]);double width=0;
             for(auto c:text)width+=letterWidth(c);
-            result.append({text,{word.box.x()+word.box.width()*offset/total,word.box.y(),word.box.width()*width/total,word.box.height()},word.glyphHeight});
+            result.append({text,{word.box.x()+word.box.width()*offset/total,word.box.y(),word.box.width()*width/total,word.box.height()},word.glyphHeight,word.ocrLine,word.fontPixels,i==0&&word.spaceBefore});
             offset+=width;
         }
     }return result;
@@ -126,6 +126,23 @@ bool inkBridges(const QImage& image,QRectF a,QRectF b)
         for(int y=top;y<bottom;++y){auto value=qGray(image.pixel(x,y));low=std::min(low,value);high=std::max(high,value);}
         if(high-low>=48){++ink;blank=0;}else if(++blank>limit)return false;
     }return ink>=2;
+}
+bool thinRightArrow(const QImage& image,QRectF area,double lineHeight)
+{
+    const auto rect=area.toAlignedRect().adjusted(-1,-1,1,1).intersected(image.rect());
+    const auto tone=inkTone(image,rect);if(!tone.valid)return false;
+    QRect ink;QList<QPoint> points;
+    for(int y=rect.top();y<=rect.bottom();++y)for(int x=rect.left();x<=rect.right();++x)
+        if(std::abs(qGray(image.pixel(x,y))-tone.background)>48){points<<QPoint(x,y);ink=ink.united(QRect(x,y,1,1));}
+    if(ink.width()<7||ink.width()<ink.height()*2||ink.height()>lineHeight*.65||ink.width()>lineHeight*2.5)return false;
+    int shaft=0,upper=0,lower=0;const int middle=ink.center().y(),neck=ink.left()+ink.width()*2/3;
+    for(int x=ink.left();x<neck;++x){bool found=false;
+        for(int y=std::max(ink.top(),middle-1);y<=std::min(ink.bottom(),middle+1);++y)
+            found|=std::abs(qGray(image.pixel(x,y))-tone.background)>48;
+        shaft+=found;
+    }
+    for(auto point:points)if(point.x()>=neck){upper+=point.y()<middle-1;lower+=point.y()>middle+1;}
+    return shaft>=(neck-ink.left())*.8&&upper>=2&&lower>=2;
 }
 // OCR can drop arrows, slashes and apostrophes inside a sentence. Unread ink
 // within the line's own band keeps one translation unit; a blank stretch or a
@@ -480,10 +497,13 @@ QList<Block> groupWords(QList<Block> words,const QImage* image)
                 w.box.left()-row[i-1].box.right()<h*.3&&
                 (i+1==row.size()||(wordScript(row[i+1])==int(QChar::Script_Latin)+1&&row[i+1].box.left()-w.box.right()<h*.3));
             if(thinHyphen)w.text="-";
+            if(image&&i>0&&i+1<row.size()&&w.text.size()==1&&w.text.front().script()==QChar::Script_Han&&
+                wordScript(row[i-1])==int(QChar::Script_Latin)+1&&wordScript(row[i+1])==int(QChar::Script_Latin)+1&&
+                thinRightArrow(*image,w.box,h))w.text=QString(QChar(0x2192));
             if(run.text.isEmpty())run=w;
             else{
                 bool numericJoin=w.text.front().isDigit()&&(run.text.endsWith('.')||run.text.endsWith(','))&&i>=2&&row[i-2].text.back().isDigit()&&w.box.left()-prev.box.right()<h*.3;
-                if(!thinHyphen&&!numericJoin&&!QString(",.!?:;，。！？：；、)]}）】》」』”’").contains(w.text.front())&&!(cjk(run.text.back())&&cjk(w.text.front()))&&w.box.x()-prev.box.right()>std::max(1.,std::min(prev.box.height(),w.box.height())*.16))run.text+=" ";
+                if(w.spaceBefore||(!thinHyphen&&!numericJoin&&!QString(",.!?:;，。！？：；、)]}）】》」』”’").contains(w.text.front())&&!(cjk(run.text.back())&&cjk(w.text.front()))&&w.box.x()-prev.box.right()>std::max(1.,std::min(prev.box.height(),w.box.height())*.16)))run.text+=" ";
                 run.text+=w.text;run.box=run.box.united(w.box);
             }
             if(std::any_of(w.text.begin(),w.text.end(),[](QChar c){return c.isLetter();}))fontSizes<<sourceFontPixels(w);
@@ -610,8 +630,8 @@ Block phraseAt(const QList<Block>& words,QPointF point,const QImage* image)
         // Windows OCR can split a Latin word into adjacent blocks. Use the
         // same letter-gap tolerance as screenshot OCR; a block boundary alone
         // is not a word space (especially with small text and CJK recognizers).
-        if(!punctuation&&!opening&&!eastAsian&&
-            word.box.left()-line[i-1].box.right()>std::max(1.,std::min(word.box.height(),line[i-1].box.height())*.16))phrase.text+=' ';
+        if(word.spaceBefore||(!punctuation&&!opening&&!eastAsian&&
+            word.box.left()-line[i-1].box.right()>std::max(1.,std::min(word.box.height(),line[i-1].box.height())*.16)))phrase.text+=' ';
         phrase.text+=text;phrase.box=phrase.box.united(word.box);
     }
     if(minority){

@@ -18,6 +18,7 @@ Window {
     property bool home: backend.state.home || false
     property bool automatic: backend.state.routingMode === "auto"
     property bool iconOptionsOpen: false
+    property bool ocrOptionsOpen: false
     readonly property var iconLanguageCodes: ["auto", "zh", "en", "ja", "ko", "fr", "de", "es", "ru"]
     readonly property var iconLanguageLabels: chinese
         ? ["跟随设置", "中文", "英文", "日文", "韩文", "法文", "德文", "西班牙文", "俄文"]
@@ -146,6 +147,79 @@ Window {
                 objectName: "settings-home"
                 visible: window.home
                 width: scroll.width; spacing: 14
+                Rectangle {
+                    width: parent.width; height: ocrColumn.implicitHeight + 32
+                    radius: Theme.cardRadius; color: Theme.card; border.color: Theme.cardBorder
+                    Column {
+                        id: ocrColumn
+                        x: 16; y: 16; width: parent.width - 32; spacing: 10
+                        FlatButton {
+                            objectName: "ocr-options"
+                            text: window.t("截图文字识别（OCR）", "Screenshot text recognition (OCR)")
+                            trailingGlyph: window.ocrOptionsOpen ? "\uE70E" : "\uE70D"
+                            onClicked: window.ocrOptionsOpen = !window.ocrOptionsOpen
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
+                            text: backend.state.ocrEngine === "windows" ? window.t("使用 Windows OCR", "Using Windows OCR")
+                                : backend.state.ocrReady ? window.t("所选语言已下载 · 本机离线识别", "Selected language installed · local offline recognition")
+                                : window.t("默认英文。下载后使用本机 OCR；尚未下载时继续使用 Windows OCR。", "English is the default. Download to enable local OCR; Windows OCR is used until then.")
+                        }
+                        Column {
+                            width: parent.width; spacing: 10; visible: window.ocrOptionsOpen
+                            ChoiceTabs {
+                                objectName: "ocr-engines"
+                                width: parent.width
+                                labels: [window.t("PaddleOCR（优先）", "PaddleOCR (preferred)"), "Windows OCR"]
+                                current: backend.state.ocrEngine === "windows" ? 1 : 0
+                                onActivated: index => backend.action("ocrEngine", index === 1 ? "windows" : "paddle")
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
+                                text: window.t("只下载你需要的语言。选择后保存生效；共用文件只下载一次。识别失败时会尝试 Windows OCR。",
+                                    "Download only the languages you need, then select and save. Shared files download once. Windows OCR is tried if recognition fails.")
+                            }
+                            Repeater {
+                                model: backend.state.ocrLanguages || []
+                                delegate: Item {
+                                    id: ocrRow
+                                    required property var modelData
+                                    width: ocrColumn.width; height: 38
+                                    FlatButton {
+                                        objectName: "ocr-language-" + ocrRow.modelData.id
+                                        width: parent.width - ocrDownload.width - 12
+                                        text: (window.chinese ? ocrRow.modelData.name : ocrRow.modelData.nameEn)
+                                            + (ocrRow.modelData.id === "en" ? window.t("（默认）", " (default)") : "")
+                                        highlighted: backend.state.ocrLanguage === ocrRow.modelData.id
+                                        onClicked: backend.action("ocrLanguage", ocrRow.modelData.id)
+                                    }
+                                    FlatButton {
+                                        id: ocrDownload
+                                        objectName: "ocr-download-" + ocrRow.modelData.id
+                                        anchors.right: parent.right
+                                        enabled: !backend.state.ocrDownloading
+                                        text: ocrRow.modelData.ready ? window.t("已下载 · 修复", "Installed · repair")
+                                            : window.t("下载 ", "Download ") + (ocrRow.modelData.remaining / 1000000).toFixed(1) + " MB"
+                                        onClicked: backend.action("downloadOcr", ocrRow.modelData.id)
+                                    }
+                                }
+                            }
+                            Row {
+                                spacing: 12; visible: !!backend.state.ocrDownloading
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter; color: Theme.subtext; font.pixelSize: 12
+                                    text: window.t("正在下载 ", "Downloading ") + (backend.state.ocrReceived / 1000000).toFixed(1)
+                                        + " / " + (backend.state.ocrTotal / 1000000).toFixed(1) + " MB"
+                                }
+                                FlatButton { objectName: "ocr-cancel"; text: window.t("取消下载", "Cancel download"); onClicked: backend.action("cancelOcr", null) }
+                            }
+                            Text {
+                                visible: !!backend.state.ocrMessage; text: backend.state.ocrMessage || ""
+                                width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
+                            }
+                        }
+                    }
+                }
                 Rectangle {
                     visible: window.iconOptionsOpen && !!backend.state.selectionIconEnabled
                     width: parent.width; height: iconOptions.implicitHeight + 32
