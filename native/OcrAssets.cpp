@@ -30,9 +30,11 @@ QStringList needed(const QString& language)
 {
     QStringList names;for(auto name:ocrCatalog().value("base").toArray())names<<name.toString();
     for(auto item:ocrCatalog().value("languages").toArray()){
-        auto row=item.toObject();if(row.value("id").toString()!=language)continue;
-        names<<row.value("model").toString()<<row.value("dictionary").toString();return names;
+        auto row=item.toObject();if(language!="all"&&row.value("id").toString()!=language)continue;
+        names<<row.value("model").toString()<<row.value("dictionary").toString();
+        if(language!="all")return names;
     }
+    if(language=="all"){names.removeDuplicates();return names;}
     return {};
 }
 QJsonObject asset(const QString& name)
@@ -55,15 +57,20 @@ bool ocrAvailable(const OcrOptions& options)
     auto names=needed(options.language);if(names.isEmpty())return false;
     for(auto name:names)if(!present(options.directory,name))return false;return true;
 }
+QJsonObject ocrDownloadInfo(const QString& directory,const QString& language)
+{
+    qint64 size=0,remaining=0;const auto names=needed(language);
+    for(auto name:names){
+        const auto bytes=asset(name).value("size").toInteger();size+=bytes;if(!present(directory,name))remaining+=bytes;
+    }
+    return {{"size",size},{"remaining",remaining},{"ready",!names.isEmpty()&&remaining==0}};
+}
 QJsonArray ocrLanguages(const QString& directory)
 {
     QJsonArray rows;
     for(auto item:ocrCatalog().value("languages").toArray()){
-        auto row=item.toObject();qint64 size=0,remaining=0;
-        for(auto name:needed(row.value("id").toString())){
-            const auto bytes=asset(name).value("size").toInteger();size+=bytes;if(!present(directory,name))remaining+=bytes;
-        }
-        row["size"]=size;row["remaining"]=remaining;row["ready"]=remaining==0;rows.append(row);
+        auto row=item.toObject();const auto info=ocrDownloadInfo(directory,row.value("id").toString());
+        for(auto it=info.begin();it!=info.end();++it)row[it.key()]=it.value();rows.append(row);
     }
     return rows;
 }
@@ -74,13 +81,16 @@ void downloadOcr(const QString& directory,const QString& language,const QString&
     qint64 total=0,done=0;QStringList pending;
     for(auto name:names){if(cancel->load())throw std::runtime_error("已取消下载");
         if(!present(directory,name,true)){pending<<name;total+=asset(name).value("size").toInteger();}}
+    if(progress)progress(0,total);
     for(auto name:pending){
+        if(cancel->load())throw std::runtime_error("已取消下载");
         auto row=asset(name);auto size=row.value("size").toInteger();
         DownloadSource source{"https://github.com/iuuuuuuuu/winshun-screenshot-translate/releases/download/"+
             ocrCatalog().value("release").toString()+"/"+name,row.value("sha256").toString(),size};
         downloadVerified(ocrAssetPath(directory,name),source,proxy,cancel,[&](qint64 received,qint64){if(progress)progress(done+received,total);});
         done+=size;
     }
+    if(cancel->load())throw std::runtime_error("已取消下载");
     if(progress)progress(total,total);
 }
 QList<Block> recognizeWithOcr(const QImage& image,Cancel cancel,const OcrOptions& options,bool grouped)

@@ -2,6 +2,13 @@
 
 The plugin defaults to the English PP-OCRv5 mobile recognizer. Users download the
 English pack or select another language under Settings → Screenshot text recognition.
+The **Download all languages** button above the language list installs all 12 packs.
+It shows the remaining download size, skips existing files only after checksum
+verification, and downloads shared files once. Progress and cancellation stay above
+the language list. Canceling keeps completed files; clicking again fills missing or
+damaged files. Once installed, **All installed · verify and repair** checks every file.
+Downloading all packs does not change the recognition language or engine, and does
+not enable automatic language selection. English remains the default.
 Selection takes effect on Save. No models, ONNX Runtime DLLs or Python are bundled.
 Missing models, checksum failures and recognition errors fall back to Windows OCR;
 Windows must have a suitable OCR language installed for that fallback to work.
@@ -52,6 +59,7 @@ Native regression (Pillow is needed only by this developer test):
 
 ```powershell
 python native/test_ocr.py --build <build> --data <scratch-data> --runtime <WinShun> --download --paddle-only
+python native/test_ocr.py --build <build> --data <scratch-data> --runtime <WinShun> --download-all --paddle-only
 python native/test_ocr.py --build <build> --data <all-language-data> --runtime <WinShun> --self-test
 python native/test_native.py --build <build> --runtime <WinShun> --ocr-settings
 ```
@@ -59,5 +67,11 @@ python native/test_native.py --build <build> --runtime <WinShun> --ocr-settings
 Tests cover English in two sizes and both themes, long overlapping tiles, tilted and
 upside-down text, wrapped paragraphs, word positions, mouse phrases, actual model
 loads, cancellation, runtime reload, checksum rejection and Windows fallback.
+The all-language download check verifies every asset's size and SHA-256, then repeats
+the request and checks that no bytes are downloaded or verified files rewritten.
+It also damages a character dictionary without changing its length and verifies
+that another batch request repairs only that file.
+Core/UI checks cover deduplicated remaining size, batch cancellation, disabled
+overlapping download buttons, and unchanged recognition-language selection.
 Synthetic tests and repository fixtures are not an accuracy guarantee for every
 language or screenshot. Small icons and ambiguous glyphs can still be misread.

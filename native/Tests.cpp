@@ -457,8 +457,15 @@ int main(int argc,char** argv)
         }
         if(args.contains("--ocr-download")){
             const auto directory=args.value(args.indexOf("--ocr-download")+1);
-            st::downloadOcr(directory,"en",{},std::make_shared<std::atomic_bool>(false));
-            std::puts("{\"passed\":true,\"githubOcrDownload\":true}");return 0;
+            const auto language=args.contains("--ocr-download-language")?args.value(args.indexOf("--ocr-download-language")+1):QString("en");
+            qint64 received=0,total=-1;
+            st::downloadOcr(directory,language,{},std::make_shared<std::atomic_bool>(false),[&](qint64 done,qint64 size){
+                if(done<received||done>size||(total>=0&&size!=total))throw std::runtime_error("OCR batch progress must be cumulative");
+                received=done;total=size;
+            });
+            if(received!=total||!st::ocrDownloadInfo(directory,language).value("ready").toBool())throw std::runtime_error("OCR download incomplete");
+            std::puts(QJsonDocument(QJsonObject{{"passed",true},{"githubOcrDownload",true},{"language",language},
+                {"downloadedBytes",received},{"totalBytes",total}}).toJson(QJsonDocument::Compact).constData());return 0;
         }
         if(args.contains("--ocr-image")){
             QElapsedTimer ocrTimer;ocrTimer.start();
@@ -715,6 +722,18 @@ int main(int argc,char** argv)
                 if(rows.size()!=12||st::ocrLanguage("unknown")!="en")throw std::runtime_error("OCR language catalog defaults");
                 for(auto row:rows)if(row.toObject().value("ready").toBool()||row.toObject().value("remaining").toInteger()<=0)
                     throw std::runtime_error("missing OCR language incorrectly ready");
+                const auto all=st::ocrDownloadInfo(dictionaryDir.path(),"all");
+                if(all.value("size").toInteger()!=129666877||all.value("remaining")!=all.value("size")||all.value("ready").toBool())
+                    throw std::runtime_error("all OCR packs must count shared files only once");
+                QFile shared(st::ocrAssetPath(dictionaryDir.path(),"onnxruntime_providers_shared.dll"));
+                QDir().mkpath(QFileInfo(shared).absolutePath());
+                if(!shared.open(QIODevice::WriteOnly)||!shared.resize(22088))throw std::runtime_error("OCR shared fixture");shared.close();
+                if(st::ocrDownloadInfo(dictionaryDir.path(),"all").value("remaining").toInteger()!=129666877-22088)
+                    throw std::runtime_error("all OCR remaining size must skip shared files once");
+                auto canceled=freshCancel();canceled->store(true);bool interrupted=false;
+                try{st::downloadOcr(dictionaryDir.path(),"all",{},canceled);}catch(...){interrupted=true;}
+                if(!interrupted||!shared.exists()||st::ocrDownloadInfo(dictionaryDir.path(),"all").value("ready").toBool())
+                    throw std::runtime_error("canceled OCR batch must preserve existing files");
             }
             dictionary.save({{"zvo",QJsonObject{{"endpoint",base+"/zvo"}}}});
             if(st::dictionaryAvailable(dictionaryDir.path()))throw std::runtime_error("fresh package must not bundle the dictionary");

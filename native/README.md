@@ -1,4 +1,6 @@
-# 截图翻译 0.4.43：原生版构建与验证
+# 截图翻译 0.4.44：原生版构建与验证
+
+0.4.44 增加“一键下载全部语言”。下载器合并 12 个语言包的文件清单，共用文件去重后统计剩余大小和累计进度；已通过 SHA-256 校验的文件跳过，取消保留完整文件，再次点击补齐缺失或损坏文件。批量下载不改识别语言或引擎选择。发布验证包含真实 GitHub 全量下载、重复下载跳过、共享文件大小统计、取消和窄窗口界面检查。
 
 0.4.43 接入可选 PP-OCRv5 移动版和 ONNX Runtime CPU，默认英文，其他语言由用户选择下载。模型与运行库从 `ocr-models-v1` 下载，包内不含权重或 Python。来源、许可、体积与专项测试见 [OCR.md](OCR.md)。未下载或识别失败时保留 Windows OCR 回退；下载共用代理、取消和 SHA-256 校验，加载时重新核验 DLL/模型并锁定文件。
 
@@ -52,7 +54,7 @@ Firefox 选区回归：`python -B native/test_selection_firefox.py --driver <gec
 ## 安装和回退
 
 在 WinShun 设置 → 插件 → 从压缩包安装，选择
-`iuuuuuuuu.screenshot-translate-0.4.43.wsplugin`。运行时不检查或启动 Python。
+`iuuuuuuuu.screenshot-translate-0.4.44.wsplugin`。运行时不检查或启动 Python。
 包内包括启动器、应用 DLL、少量 Visual C++ 依赖、许可和文档；DLL 内包含 QML 控件与授权图标字体。
 现有渠道、热键、代理、偏好和 DPAPI 密钥格式保持兼容，不迁移或删除用户的数据目录。
 

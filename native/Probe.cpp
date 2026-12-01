@@ -246,7 +246,20 @@ void Probe::run(App& app,const QJsonObject& params)
             auto chinese=visualItem(app.m_config.window->contentItem(),"ocr-language-ch");
             auto download=visualItem(app.m_config.window->contentItem(),"ocr-download-en");
             check(english&&chinese&&download&&download->property("text").toString().contains("MB"),"language controls show remaining download size");
-            click(app.m_config.window,chinese);check(app.m_routingDraft.value("ocrLanguage")=="ch","language can be selected independently");
+            auto downloadAll=visualItem(app.m_config.window->contentItem(),"ocr-download-all");
+            check(downloadAll&&downloadAll->isEnabled()&&downloadAll->property("text").toString().contains("129.7"),"all-language button shows deduplicated download size");
+            // Guard the worker so this UI probe never downloads over the public network.
+            app.m_ocrCancel=std::make_shared<std::atomic_bool>(false);bool clickedAll=false;
+            auto allClick=QObject::connect(&app.m_configBackend,&Backend::invoked,&app,[&](const QString& name,const QVariant&){if(name=="downloadAllOcr")clickedAll=true;});
+            click(app.m_config.window,downloadAll);QObject::disconnect(allClick);check(clickedAll,"one-click button invokes batch download");
+            app.m_ocrDownloading="all";app.m_ocrReceived=1000000;app.m_ocrTotal=129666877;app.publishOcr();pump(20);
+            check(!downloadAll->isEnabled()&&!visualItem(app.m_config.window->contentItem(),"ocr-download-en")->isEnabled(),"batch download prevents overlapping downloads");
+            check(app.m_routingDraft.value("ocrLanguage")=="en","batch download does not switch recognition language");
+            auto cancelDownload=visualItem(app.m_config.window->contentItem(),"ocr-cancel");
+            click(app.m_config.window,cancelDownload);check(app.m_ocrCancel->load(),"batch cancellation is reachable and signals the worker");
+            app.m_ocrCancel.reset();app.m_ocrDownloading.clear();app.publishOcr();pump(20);
+            check(downloadAll->isEnabled()&&visualItem(app.m_config.window->contentItem(),"ocr-download-en")->isEnabled(),"downloads are available after cancellation");
+            click(app.m_config.window,visualItem(app.m_config.window->contentItem(),"ocr-language-ch"));check(app.m_routingDraft.value("ocrLanguage")=="ch","language can be selected independently");
             app.configAction("close",{});app.showSettings();check(app.m_routingDraft.value("ocrLanguage")=="en","cancel discards OCR choice");
             app.configAction("ocrLanguage","latin");app.configAction("ocrEngine","windows");app.configAction("save",{});
             app.configAction("close",{});app.showSettings();
@@ -254,12 +267,12 @@ void Probe::run(App& app,const QJsonObject& params)
             app.configAction("ocrLanguage","en");app.configAction("ocrEngine","paddle");app.configAction("save",{});
             for(const auto size:{QSize(940,700),QSize(720,520)}){
                 app.m_config.window->resize(size);app.m_config.window->setProperty("ocrOptionsOpen",true);pump(50);
-                auto target=visualItem(app.m_config.window->contentItem(),"ocr-download-en");revealSettingsTarget(app.m_config.window,target);
+                auto target=visualItem(app.m_config.window->contentItem(),"ocr-download-all");revealSettingsTarget(app.m_config.window,target);
                 const auto box=target->mapRectToScene(target->boundingRect());
                 check(QRectF(QPointF(),QSizeF(size)).contains(box),"OCR download remains reachable at narrow width");
                 app.m_config.window->grabWindow().save(out+QString("/ocr-settings-%1.png").arg(size.width()));
             }
-            app.configAction("close",{});report["ocrSettings"]=true;report["passed"]=true;
+            app.configAction("close",{});report["ocrSettings"]=true;report["ocrDownloadAll"]=true;report["passed"]=true;
             atomicJson(out+"/report.json",report);QCoreApplication::exit(0);return;
         }
         auto testSelectionHover=[&]{

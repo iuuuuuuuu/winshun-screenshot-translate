@@ -176,8 +176,37 @@ Window {
                             }
                             Text {
                                 width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
-                                text: window.t("只下载你需要的语言。选择后保存生效；共用文件只下载一次。识别失败时会尝试 Windows OCR。",
-                                    "Download only the languages you need, then select and save. Shared files download once. Windows OCR is tried if recognition fails.")
+                                text: window.t("可按需下载，或一键下载全部 12 个语言包。下载不会切换识别语言，选择后保存生效。识别失败时会尝试 Windows OCR。",
+                                    "Download individual packs or all 12 at once. Downloads do not change the recognition language; select and save to switch. Windows OCR is tried if recognition fails.")
+                            }
+                            FlatButton {
+                                objectName: "ocr-download-all"
+                                width: parent.width
+                                enabled: !backend.state.ocrDownloading
+                                text: backend.state.ocrAll && backend.state.ocrAll.ready
+                                    ? window.t("全部已下载 · 校验并修复", "All installed · verify and repair")
+                                    : window.t("一键下载全部语言 · ", "Download all languages · ")
+                                        + ((backend.state.ocrAll ? backend.state.ocrAll.remaining : 0) / 1000000).toFixed(1) + " MB"
+                                onClicked: backend.action("downloadAllOcr", null)
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
+                                text: window.t("全部约 129.7 MB；已下载且校验通过的文件会跳过，共用文件只下载一次。可随时取消，再次点击会继续补齐。",
+                                    "About 129.7 MB in total. Verified files are skipped; shared files download once. Cancel anytime and click again to finish the missing files.")
+                            }
+                            Row {
+                                objectName: "ocr-progress"
+                                spacing: 12; visible: !!backend.state.ocrDownloading
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter; color: Theme.subtext; font.pixelSize: 12
+                                    text: window.t("正在下载 ", "Downloading ") + (backend.state.ocrReceived / 1000000).toFixed(1)
+                                        + " / " + (backend.state.ocrTotal / 1000000).toFixed(1) + " MB"
+                                }
+                                FlatButton { objectName: "ocr-cancel"; text: window.t("取消下载", "Cancel download"); onClicked: backend.action("cancelOcr", null) }
+                            }
+                            Text {
+                                visible: !!backend.state.ocrMessage; text: backend.state.ocrMessage || ""
+                                width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
                             }
                             Repeater {
                                 model: backend.state.ocrLanguages || []
@@ -203,19 +232,6 @@ Window {
                                         onClicked: backend.action("downloadOcr", ocrRow.modelData.id)
                                     }
                                 }
-                            }
-                            Row {
-                                spacing: 12; visible: !!backend.state.ocrDownloading
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter; color: Theme.subtext; font.pixelSize: 12
-                                    text: window.t("正在下载 ", "Downloading ") + (backend.state.ocrReceived / 1000000).toFixed(1)
-                                        + " / " + (backend.state.ocrTotal / 1000000).toFixed(1) + " MB"
-                                }
-                                FlatButton { objectName: "ocr-cancel"; text: window.t("取消下载", "Cancel download"); onClicked: backend.action("cancelOcr", null) }
-                            }
-                            Text {
-                                visible: !!backend.state.ocrMessage; text: backend.state.ocrMessage || ""
-                                width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
                             }
                         }
                     }

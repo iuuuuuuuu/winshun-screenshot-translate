@@ -1594,22 +1594,25 @@ void App::publishOcr()
     for(auto row:rows)if(row.toObject().value("id").toString()==language)ready=row.toObject().value("ready").toBool();
     m_configBackend.update({{"ocrLanguages",rows.toVariantList()},{"ocrLanguage",language},
         {"ocrEngine",m_routingDraft.value("ocrEngine").toString("paddle")},{"ocrReady",ready},
+        {"ocrAll",ocrDownloadInfo(m_services->directory(),"all").toVariantMap()},
         {"ocrDownloading",m_ocrDownloading},{"ocrReceived",m_ocrReceived},{"ocrTotal",m_ocrTotal},{"ocrMessage",m_ocrMessage}});
 }
 void App::startOcrDownload(const QString& language)
 {
-    if(m_ocrCancel)return;if(ocrLanguage(language)!=language)return;
-    used();auto cancel=token();m_ocrCancel=cancel;m_ocrDownloading=language;m_ocrReceived=m_ocrTotal=0;m_ocrMessage.clear();publishOcr();
+    if(m_ocrCancel)return;if(language!="all"&&ocrLanguage(language)!=language)return;
+    used();auto cancel=token();m_ocrCancel=cancel;m_ocrDownloading=language;m_ocrReceived=0;
+    m_ocrTotal=ocrDownloadInfo(m_services->directory(),language).value("remaining").toInteger();m_ocrMessage.clear();publishOcr();
     auto directory=m_services->directory(),proxy=m_settings.value("proxy").toString();QPointer<App> self(this);
     background([directory,proxy,cancel,language,self]{QElapsedTimer throttle;throttle.start();
         downloadOcr(directory,language,proxy,cancel,[&](qint64 received,qint64 total){
-            if(received!=total&&throttle.elapsed()<100)return;throttle.restart();
+            if(received!=0&&received!=total&&throttle.elapsed()<100)return;throttle.restart();
             QMetaObject::invokeMethod(qApp,[self,cancel,received,total]{if(!self||self->m_ocrCancel!=cancel)return;
                 self->m_ocrReceived=received;self->m_ocrTotal=total;self->publishOcr();},Qt::QueuedConnection);
         });return true;
-    },[self,cancel](bool,QString error){if(!self||self->m_ocrCancel!=cancel)return;
+    },[self,cancel,language](bool,QString error){if(!self||self->m_ocrCancel!=cancel)return;
         self->m_ocrCancel.reset();self->m_ocrDownloading.clear();self->m_ocrMessage=error.isEmpty()?
-            (self->m_chinese?"下载完成；选择语言后保存即可使用":"Download complete. Select a language and save to use it."):error;
+            (language=="all"?(self->m_chinese?"全部语言已下载；当前识别语言不变，切换语言后请保存。":"All languages downloaded. Your recognition language is unchanged; save after selecting another language."):
+                (self->m_chinese?"下载完成；选择语言后保存即可使用":"Download complete. Select a language and save to use it.")):error;
         self->publishOcr();self->used();
     });
 }
@@ -1658,6 +1661,7 @@ void App::configAction(const QString& name,const QVariant& value)
         else if(name=="refreshQueue")publishTests();
         else if(name=="downloadDictionary")startDictionaryDownload();
         else if(name=="downloadOcr")startOcrDownload(value.toString());
+        else if(name=="downloadAllOcr")startOcrDownload("all");
         else if(name=="cancelOcr"){if(m_ocrCancel)m_ocrCancel->store(true);}
         else if(name=="ocrLanguage"){m_routingDraft[name]=ocrLanguage(value.toString());publishOcr();}
         else if(name=="ocrEngine"){m_routingDraft[name]=value.toString()=="windows"?"windows":"paddle";publishOcr();}

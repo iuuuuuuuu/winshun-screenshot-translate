@@ -8,6 +8,7 @@ QJsonObject ocrCatalog();
 QString ocrLanguage(const QString& value);
 QString ocrAssetPath(const QString& directory,const QString& name);
 QJsonArray ocrLanguages(const QString& directory);
+QJsonObject ocrDownloadInfo(const QString& directory,const QString& language);
 bool ocrAvailable(const OcrOptions& options);
 void downloadOcr(const QString& directory,const QString& language,const QString& proxy,Cancel cancel,
     std::function<void(qint64,qint64)> progress={});

@@ -1,5 +1,6 @@
 """Compare real native OCR engines on a private desktop and verify word geometry."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -13,13 +14,39 @@ def main():
     parser.add_argument('--runtime',type=Path)
     parser.add_argument('--paddle-only',action='store_true',help='Do not require a Windows OCR language pack')
     parser.add_argument('--download',action='store_true',help='Install English through the real GitHub downloader')
+    parser.add_argument('--download-all',action='store_true',help='Install all 12 packs and verify retry skips valid files')
     parser.add_argument('--self-test',action='store_true',help='Also test all installed languages, faults, cancellation and reload')
     parser.add_argument('--output',type=Path,default=ROOT/'.test-output/ocr-native-0443')
     args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     build=args.build.resolve();data=args.data.resolve();out=args.output.resolve()
-    if args.download:
+    if args.download or args.download_all:
         data.mkdir(parents=True,exist_ok=True)
-        launch(build/'native_tests.exe',['--ocr-download',str(data)],data,out/'download')
+        options=['--ocr-download',str(data),'--ocr-download-language','all' if args.download_all else 'en']
+        launch(build/'native_tests.exe',options,data,out/'download')
+        if args.download_all:
+            catalog=json.loads((ROOT/'native/ocr-models.json').read_text(encoding='utf-8'))
+            names=set(catalog['base'])
+            for language in catalog['languages']:names.update((language['model'],language['dictionary']))
+            assets={row['name']:row for row in catalog['assets']}
+            paths={name:data/'ocr'/catalog['release']/name for name in names}
+            for name,path in paths.items():
+                assert path.stat().st_size==assets[name]['size'] and hashlib.sha256(path.read_bytes()).hexdigest()==assets[name]['sha256'],name
+            modified={name:path.stat().st_mtime_ns for name,path in paths.items()}
+            launch(build/'native_tests.exe',options,data,out/'download-again')
+            retry=json.loads((out/'download-again/stdout.jsonl').read_text(encoding='utf-8'))
+            assert retry['downloadedBytes']==0 and modified=={name:path.stat().st_mtime_ns for name,path in paths.items()},retry
+            # A same-length damaged file must not be mistaken for a verified download.
+            repair_name=next(row['dictionary'] for row in catalog['languages'] if row['id']=='en')
+            repair_path=paths[repair_name];original=repair_path.read_bytes()
+            try:
+                repair_path.write_bytes(bytes([original[0]^1])+original[1:])
+                launch(build/'native_tests.exe',options,data,out/'download-repair')
+                repaired=json.loads((out/'download-repair/stdout.jsonl').read_text(encoding='utf-8'))
+                assert repaired['downloadedBytes']==len(original) and repair_path.read_bytes()==original,repaired
+                assert all(path.stat().st_mtime_ns==modified[name] for name,path in paths.items() if name!=repair_name)
+            finally:
+                if repair_path.read_bytes()!=original:repair_path.write_bytes(original)
+            print(json.dumps({'allLanguageFilesVerified':len(names),'verifiedFilesSkippedOnRetry':True,'damagedFileRepaired':True}),flush=True)
     if args.self_test:
         launch(build/'native_tests.exe',['--paddle-selftest',str(data)],data,out/'self-test')
         result=json.loads((out/'self-test/stdout.jsonl').read_text(encoding='utf-8'))
