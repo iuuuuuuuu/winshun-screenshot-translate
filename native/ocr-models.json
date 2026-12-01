@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "release": "ocr-models-v1",
+  "runtimeVersion": "1.24.4",
+  "base": [
+    "onnxruntime.dll",
+    "onnxruntime_providers_shared.dll",
+    "ch_PP-OCRv5_det_mobile.onnx",
+    "ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx"
+  ],
+  "languages": [
+    {
+      "id": "en",
+      "name": "英文",
+      "nameEn": "English",
+      "model": "en_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "en_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "ch",
+      "name": "中文 / 日文 / 英文",
+      "nameEn": "Chinese / Japanese / English",
+      "model": "ch_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "ch_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "korean",
+      "name": "韩文",
+      "nameEn": "Korean",
+      "model": "korean_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "korean_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "latin",
+      "name": "拉丁字母（法德西葡意等）",
+      "nameEn": "Latin (French, German, Spanish, etc.)",
+      "model": "latin_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "latin_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "eslav",
+      "name": "俄文 / 乌克兰文 / 白俄罗斯文",
+      "nameEn": "Russian / Ukrainian / Belarusian",
+      "model": "eslav_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "eslav_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "cyrillic",
+      "name": "其他西里尔字母",
+      "nameEn": "Other Cyrillic languages",
+      "model": "cyrillic_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "cyrillic_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "arabic",
+      "name": "阿拉伯字母",
+      "nameEn": "Arabic script",
+      "model": "arabic_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "arabic_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "devanagari",
+      "name": "天城文（印地语等）",
+      "nameEn": "Devanagari (Hindi, etc.)",
+      "model": "devanagari_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "devanagari_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "el",
+      "name": "希腊文",
+      "nameEn": "Greek",
+      "model": "el_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "el_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "th",
+      "name": "泰文",
+      "nameEn": "Thai",
+      "model": "th_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "th_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "ta",
+      "name": "泰米尔文",
+      "nameEn": "Tamil",
+      "model": "ta_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "ta_PP-OCRv5_rec_mobile.txt"
+    },
+    {
+      "id": "te",
+      "name": "泰卢固文",
+      "nameEn": "Telugu",
+      "model": "te_PP-OCRv5_rec_mobile.onnx",
+      "dictionary": "te_PP-OCRv5_rec_mobile.txt"
+    }
+  ],
+  "assets": [
+    {
+      "name": "arabic_PP-OCRv5_rec_mobile.onnx",
+      "size": 8023828,
+      "sha256": "c1192e632d0baa9146ae5b756a0e635e3dc63c1733737ebfd1629e87144e9295",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/arabic_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "arabic_PP-OCRv5_rec_mobile.txt",
+      "size": 3116,
+      "sha256": "1dc997ab937ab0348b172dbd8a5346426f737958b942ff77c90cb356fde89651",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/arabic_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx",
+      "size": 1018508,
+      "sha256": "54379ae5174d026780215fc748a7f31910dee36818e63d49e17dc598ecc82df7",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/cls/ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx"
+    },
+    {
+      "name": "ch_PP-OCRv5_det_mobile.onnx",
+      "size": 4819576,
+      "sha256": "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx"
+    },
+    {
+      "name": "ch_PP-OCRv5_rec_mobile.onnx",
+      "size": 16631306,
+      "sha256": "5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "ch_PP-OCRv5_rec_mobile.txt",
+      "size": 92393,
+      "sha256": "53685c8981fdc5233ad64a62b00f6c05a061da55ccc60bff92ba0dc482f735a6",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "cyrillic_PP-OCRv5_rec_mobile.onnx",
+      "size": 8074092,
+      "sha256": "90f761b4bfcce0c8c561c0cb5c887b0971d3ec01c32164bdf7374a35b0982711",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/cyrillic_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "cyrillic_PP-OCRv5_rec_mobile.txt",
+      "size": 3631,
+      "sha256": "54d92ec6d2873654d1def513c7a95951402eac2f3b90f5c9c382640bb3f6bbb5",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/cyrillic_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "devanagari_PP-OCRv5_rec_mobile.onnx",
+      "size": 7940361,
+      "sha256": "d6f0a906580e3fa6b324a318718f1f31f268b6ea8ef985f91c2012a37f52c91e",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/devanagari_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "devanagari_PP-OCRv5_rec_mobile.txt",
+      "size": 2509,
+      "sha256": "6851bfabc43f0d0e679095251577ebd105e57e3ea13a6430050843f40638ee96",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/devanagari_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "el_PP-OCRv5_rec_mobile.onnx",
+      "size": 7832350,
+      "sha256": "b4368bccd557123c702b7549fee6cd1e94b581337d1c9b65310f109131542b7f",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/el_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "el_PP-OCRv5_rec_mobile.txt",
+      "size": 1457,
+      "sha256": "3e67d52a7e9ebc207160143ba1a128eef4923b995a0d65c10308d9158fc6dccb",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/el_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "en_PP-OCRv5_rec_mobile.onnx",
+      "size": 7872351,
+      "sha256": "c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/en_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "en_PP-OCRv5_rec_mobile.txt",
+      "size": 1852,
+      "sha256": "8459e5659185f87d62195cb495f2677493bade134182bfb8c54bf21757b28cdf",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/en_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "eslav_PP-OCRv5_rec_mobile.onnx",
+      "size": 7911802,
+      "sha256": "08705d6721849b1347d26187f15a5e362c431963a2a62bfff4feac578c489aab",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/eslav_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "eslav_PP-OCRv5_rec_mobile.txt",
+      "size": 2180,
+      "sha256": "9b1eb9617a9090088a440aa0d7a585d948108f13ca627bf905cf07be84fab33d",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/eslav_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "korean_PP-OCRv5_rec_mobile.onnx",
+      "size": 13488748,
+      "sha256": "cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "korean_PP-OCRv5_rec_mobile.txt",
+      "size": 59396,
+      "sha256": "2193f5dd0c62a4f268902b5d96dadfec3908d299afa9a6e5cad2c6a96c772828",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "latin_PP-OCRv5_rec_mobile.onnx",
+      "size": 7904513,
+      "sha256": "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "latin_PP-OCRv5_rec_mobile.txt",
+      "size": 2136,
+      "sha256": "7629ffd77277fd4093b556769752ee9f7c881754a8544c79a7c438cd9a93d1e6",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "onnxruntime.dll",
+      "size": 14203464,
+      "sha256": "b95efb2113b603bbbf3f191061c5516a871ed546893c820e4f3b7b6c358dbf2a",
+      "source": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.24.4/microsoft.ml.onnxruntime.1.24.4.nupkg"
+    },
+    {
+      "name": "onnxruntime_providers_shared.dll",
+      "size": 22088,
+      "sha256": "f2540b89707b47895c2a732bfd04e34a695c580d22301ef44c0f01f09b001673",
+      "source": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.24.4/microsoft.ml.onnxruntime.1.24.4.nupkg"
+    },
+    {
+      "name": "ta_PP-OCRv5_rec_mobile.onnx",
+      "size": 7909926,
+      "sha256": "a42448808b7dea87597336f12438935f40353f1949e8360acd9e06b4da21bfe1",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/ta_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "ta_PP-OCRv5_rec_mobile.txt",
+      "size": 2236,
+      "sha256": "56b06fb89628401639c05e93842b8c973c47a2306d61e4dc6dac1d2a326d1028",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/ta_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "te_PP-OCRv5_rec_mobile.onnx",
+      "size": 7923102,
+      "sha256": "a3690451b50028a09a3316a1274f7c05728151ea3f8fd392696397a7fefcbd92",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/te_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "te_PP-OCRv5_rec_mobile.txt",
+      "size": 2371,
+      "sha256": "d97cf2c9edbef1e16e3de4a6663ec8421b40333aebd9fbb88d294c77ad59c2d6",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/te_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    },
+    {
+      "name": "th_PP-OCRv5_rec_mobile.onnx",
+      "size": 7915294,
+      "sha256": "de541dd83161c241ff426f7ecfd602a0ba77d686cf3ab9a6c255ea82fd08006e",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/th_PP-OCRv5_rec_mobile.onnx"
+    },
+    {
+      "name": "th_PP-OCRv5_rec_mobile.txt",
+      "size": 2291,
+      "sha256": "acc2b4734336349a01654683fa0df6347b66aff0947f5591069ba062b597df80",
+      "source": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/th_PP-OCRv5_rec_mobile.onnx#metadata:character"
+    }
+  ],
+  "runtimeArchive": {
+    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.24.4/microsoft.ml.onnxruntime.1.24.4.nupkg",
+    "sha256": "4b978d5065b85e7004b6c6f60ca494bd978fbe6836cbf0a0b52d82b61ab99638"
+  }
+}
