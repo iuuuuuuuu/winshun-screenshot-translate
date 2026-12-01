@@ -244,7 +244,7 @@ void Probe::run(App& app,const QJsonObject& params)
             check(app.m_config.window->property("ocrOptionsOpen").toBool(),"OCR controls expand");
             auto english=visualItem(app.m_config.window->contentItem(),"ocr-language-en");
             auto chinese=visualItem(app.m_config.window->contentItem(),"ocr-language-ch");
-            auto download=visualItem(app.m_config.window->contentItem(),"ocr-download-en");
+            auto download=visualItem(app.m_config.window->contentItem(),"ocr-download-selected");
             check(english&&chinese&&download&&download->property("text").toString().contains("MB"),"language controls show remaining download size");
             auto downloadAll=visualItem(app.m_config.window->contentItem(),"ocr-download-all");
             check(downloadAll&&downloadAll->isEnabled()&&downloadAll->property("text").toString().contains("129.7"),"all-language button shows deduplicated download size");
@@ -253,26 +253,48 @@ void Probe::run(App& app,const QJsonObject& params)
             auto allClick=QObject::connect(&app.m_configBackend,&Backend::invoked,&app,[&](const QString& name,const QVariant&){if(name=="downloadAllOcr")clickedAll=true;});
             click(app.m_config.window,downloadAll);QObject::disconnect(allClick);check(clickedAll,"one-click button invokes batch download");
             app.m_ocrDownloading="all";app.m_ocrReceived=1000000;app.m_ocrTotal=129666877;app.publishOcr();pump(20);
-            check(!downloadAll->isEnabled()&&!visualItem(app.m_config.window->contentItem(),"ocr-download-en")->isEnabled(),"batch download prevents overlapping downloads");
+            check(!downloadAll->isEnabled()&&!visualItem(app.m_config.window->contentItem(),"ocr-download-selected")->isEnabled(),"batch download prevents overlapping downloads");
             check(app.m_routingDraft.value("ocrLanguage")=="en","batch download does not switch recognition language");
             auto cancelDownload=visualItem(app.m_config.window->contentItem(),"ocr-cancel");
             click(app.m_config.window,cancelDownload);check(app.m_ocrCancel->load(),"batch cancellation is reachable and signals the worker");
             app.m_ocrCancel.reset();app.m_ocrDownloading.clear();app.publishOcr();pump(20);
-            check(downloadAll->isEnabled()&&visualItem(app.m_config.window->contentItem(),"ocr-download-en")->isEnabled(),"downloads are available after cancellation");
-            click(app.m_config.window,visualItem(app.m_config.window->contentItem(),"ocr-language-ch"));check(app.m_routingDraft.value("ocrLanguage")=="ch","language can be selected independently");
+            check(downloadAll->isEnabled()&&visualItem(app.m_config.window->contentItem(),"ocr-download-selected")->isEnabled(),"downloads are available after cancellation");
+            check(!visualItem(app.m_config.window->contentItem(),"ocr-language-picker")->isVisible(),"language list stays hidden until requested");
+            click(app.m_config.window,visualItem(app.m_config.window->contentItem(),"ocr-language-choice"));
+            check(app.m_config.window->property("ocrLanguagesOpen").toBool(),"language chooser expands on demand");
+            click(app.m_config.window,visualItem(app.m_config.window->contentItem(),"ocr-language-ch"));
+            check(!app.m_config.window->property("ocrLanguagesOpen").toBool(),"choosing a language collapses the list");check(app.m_routingDraft.value("ocrLanguage")=="ch","language can be selected independently");
             app.configAction("close",{});app.showSettings();check(app.m_routingDraft.value("ocrLanguage")=="en","cancel discards OCR choice");
             app.configAction("ocrLanguage","latin");app.configAction("ocrEngine","windows");app.configAction("save",{});
             app.configAction("close",{});app.showSettings();
             check(app.m_routingDraft.value("ocrLanguage")=="latin"&&app.ocrOptions().windows,"saved OCR choice is used by recognition");
             app.configAction("ocrLanguage","en");app.configAction("ocrEngine","paddle");app.configAction("save",{});
-            for(const auto size:{QSize(940,700),QSize(720,520)}){
-                app.m_config.window->resize(size);app.m_config.window->setProperty("ocrOptionsOpen",true);pump(50);
+            QJsonArray cardSizes;
+            for(auto locale:{"zh","en"})for(auto theme:{"light","dark"})for(const auto size:{QSize(940,700),QSize(720,520)}){
+                app.appearance({{"locale",locale},{"theme",theme}});
+                app.m_config.window->resize(size);app.m_config.window->setProperty("ocrOptionsOpen",true);
+                app.m_config.window->setProperty("ocrLanguagesOpen",false);pump(50);
                 auto target=visualItem(app.m_config.window->contentItem(),"ocr-download-all");revealSettingsTarget(app.m_config.window,target);
+                auto card=visualItem(app.m_config.window->contentItem(),"ocr-card");
+                auto choice=visualItem(app.m_config.window->contentItem(),"ocr-language-choice");
+                auto selectedDownload=visualItem(app.m_config.window->contentItem(),"ocr-download-selected");
                 const auto box=target->mapRectToScene(target->boundingRect());
                 check(QRectF(QPointF(),QSizeF(size)).contains(box),"OCR download remains reachable at narrow width");
-                app.m_config.window->grabWindow().save(out+QString("/ocr-settings-%1.png").arg(size.width()));
+                check(card->height()<=190&&target->height()<=32&&target->width()<card->width()/2,"OCR settings stay compact");
+                check(choice->width()>=140&&choice->x()+choice->width()<=selectedDownload->x()
+                    &&selectedDownload->x()+selectedDownload->width()<=target->x(),"language and download actions do not overlap");
+                cardSizes.append(QJsonObject{{"locale",locale},{"theme",theme},{"width",size.width()},{"height",card->height()}});
+                const auto suffix=QString("-%1-%2-%3.png").arg(locale,theme).arg(size.width());
+                app.m_config.window->grabWindow().save(out+"/ocr-settings"+suffix);
+                if(size.width()==940){
+                    click(app.m_config.window,choice);pump(20);
+                    app.m_config.window->grabWindow().save(out+"/ocr-languages"+suffix);
+                    click(app.m_config.window,choice);
+                }
             }
-            app.configAction("close",{});report["ocrSettings"]=true;report["ocrDownloadAll"]=true;report["passed"]=true;
+            app.appearance({{"locale","zh"},{"theme","light"}});
+            app.configAction("close",{});report["ocrSettings"]=true;report["ocrDownloadAll"]=true;
+            report["ocrCompactLayout"]=cardSizes;report["passed"]=true;
             atomicJson(out+"/report.json",report);QCoreApplication::exit(0);return;
         }
         auto testSelectionHover=[&]{

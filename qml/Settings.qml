@@ -19,6 +19,14 @@ Window {
     property bool automatic: backend.state.routingMode === "auto"
     property bool iconOptionsOpen: false
     property bool ocrOptionsOpen: false
+    property bool ocrLanguagesOpen: false
+    readonly property var ocrSelected: {
+        const rows = backend.state.ocrLanguages || []
+        for (let i = 0; i < rows.length; ++i)
+            if (rows[i].id === backend.state.ocrLanguage) return rows[i]
+        return {}
+    }
+    function ocrName(row) { return (chinese ? row.name : row.nameEn) || t("英文", "English") }
     readonly property var iconLanguageCodes: ["auto", "zh", "en", "ja", "ko", "fr", "de", "es", "ru"]
     readonly property var iconLanguageLabels: chinese
         ? ["跟随设置", "中文", "英文", "日文", "韩文", "法文", "德文", "西班牙文", "俄文"]
@@ -148,90 +156,127 @@ Window {
                 visible: window.home
                 width: scroll.width; spacing: 14
                 Rectangle {
-                    width: parent.width; height: ocrColumn.implicitHeight + 32
+                    objectName: "ocr-card"
+                    width: parent.width; height: ocrColumn.implicitHeight + 24
                     radius: Theme.cardRadius; color: Theme.card; border.color: Theme.cardBorder
                     Column {
                         id: ocrColumn
-                        x: 16; y: 16; width: parent.width - 32; spacing: 10
-                        FlatButton {
-                            objectName: "ocr-options"
-                            text: window.t("截图文字识别（OCR）", "Screenshot text recognition (OCR)")
-                            trailingGlyph: window.ocrOptionsOpen ? "\uE70E" : "\uE70D"
-                            onClicked: window.ocrOptionsOpen = !window.ocrOptionsOpen
-                        }
-                        Text {
-                            width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
-                            text: backend.state.ocrEngine === "windows" ? window.t("使用 Windows OCR", "Using Windows OCR")
-                                : backend.state.ocrReady ? window.t("所选语言已下载 · 本机离线识别", "Selected language installed · local offline recognition")
-                                : window.t("默认英文。下载后使用本机 OCR；尚未下载时继续使用 Windows OCR。", "English is the default. Download to enable local OCR; Windows OCR is used until then.")
+                        x: 12; y: 12; width: parent.width - 24; spacing: 8
+                        Row {
+                            width: parent.width; spacing: 12
+                            FlatButton {
+                                id: ocrToggle
+                                objectName: "ocr-options"
+                                text: window.t("文字识别（OCR）", "Text recognition (OCR)")
+                                height: 30; textPixelSize: 13; flat: true
+                                trailingGlyph: window.ocrOptionsOpen ? "\uE70E" : "\uE70D"
+                                onClicked: { window.ocrOptionsOpen = !window.ocrOptionsOpen; window.ocrLanguagesOpen = false }
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - ocrToggle.width - 12
+                                elide: Text.ElideRight; color: Theme.subtext; font.pixelSize: 12
+                                text: backend.state.ocrEngine === "windows" ? "Windows OCR"
+                                    : window.ocrName(window.ocrSelected) + (backend.state.ocrReady
+                                        ? window.t(" · 已下载", " · Installed") : window.t(" · 未下载", " · Not installed"))
+                            }
                         }
                         Column {
-                            width: parent.width; spacing: 10; visible: window.ocrOptionsOpen
-                            ChoiceTabs {
+                            objectName: "ocr-details"
+                            width: parent.width; spacing: 8; visible: window.ocrOptionsOpen
+                            Row {
                                 objectName: "ocr-engines"
-                                width: parent.width
-                                labels: [window.t("PaddleOCR（优先）", "PaddleOCR (preferred)"), "Windows OCR"]
-                                current: backend.state.ocrEngine === "windows" ? 1 : 0
-                                onActivated: index => backend.action("ocrEngine", index === 1 ? "windows" : "paddle")
+                                spacing: 8
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: window.t("引擎", "Engine"); color: Theme.subtext; font.pixelSize: 13
+                                }
+                                FlatButton {
+                                    objectName: "ocr-engine-paddle"
+                                    height: 30; textPixelSize: 13; text: "PaddleOCR"
+                                    highlighted: backend.state.ocrEngine !== "windows"
+                                    onClicked: backend.action("ocrEngine", "paddle")
+                                }
+                                FlatButton {
+                                    objectName: "ocr-engine-windows"
+                                    height: 30; textPixelSize: 13; text: "Windows OCR"
+                                    highlighted: backend.state.ocrEngine === "windows"
+                                    onClicked: backend.action("ocrEngine", "windows")
+                                }
+                            }
+                            Row {
+                                objectName: "ocr-language-actions"
+                                width: parent.width; spacing: 8
+                                FlatButton {
+                                    id: ocrLanguageChoice
+                                    objectName: "ocr-language-choice"
+                                    width: Math.min(260, parent.width - ocrDownload.width - ocrDownloadAll.width - 16)
+                                    height: 30; textPixelSize: 13; maximumTextWidth: width - 42
+                                    text: window.ocrName(window.ocrSelected)
+                                    trailingGlyph: window.ocrLanguagesOpen ? "\uE70E" : "\uE70D"
+                                    onClicked: window.ocrLanguagesOpen = !window.ocrLanguagesOpen
+                                }
+                                FlatButton {
+                                    id: ocrDownload
+                                    objectName: "ocr-download-selected"
+                                    height: 30; textPixelSize: 13
+                                    enabled: !backend.state.ocrDownloading
+                                    text: window.ocrSelected.ready ? window.t("已下载 · 修复", "Installed · repair")
+                                        : window.t("下载 ", "Download ") + ((window.ocrSelected.remaining || 0) / 1000000).toFixed(1) + " MB"
+                                    onClicked: backend.action("downloadOcr", backend.state.ocrLanguage || "en")
+                                }
+                                FlatButton {
+                                    id: ocrDownloadAll
+                                    objectName: "ocr-download-all"
+                                    height: 30; textPixelSize: 13; flat: true
+                                    enabled: !backend.state.ocrDownloading
+                                    text: backend.state.ocrAll && backend.state.ocrAll.ready
+                                        ? window.t("修复全部", "Repair all")
+                                        : window.t("下载全部 · ", "Download all · ")
+                                            + ((backend.state.ocrAll ? backend.state.ocrAll.remaining : 0) / 1000000).toFixed(1) + " MB"
+                                    onClicked: backend.action("downloadAllOcr", null)
+                                }
+                            }
+                            Grid {
+                                id: ocrLanguageGrid
+                                objectName: "ocr-language-picker"
+                                width: Math.min(parent.width, 640); columns: 2; spacing: 4
+                                visible: window.ocrLanguagesOpen
+                                Repeater {
+                                    model: backend.state.ocrLanguages || []
+                                    delegate: FlatButton {
+                                        required property var modelData
+                                        objectName: "ocr-language-" + modelData.id
+                                        width: (ocrLanguageGrid.width - 4) / 2
+                                        height: 30; textPixelSize: 13; maximumTextWidth: width - 36
+                                        text: window.ocrName(modelData) + (modelData.ready ? "  ✓" : "")
+                                        highlighted: backend.state.ocrLanguage === modelData.id
+                                        flat: true
+                                        onClicked: { backend.action("ocrLanguage", modelData.id); window.ocrLanguagesOpen = false }
+                                    }
+                                }
                             }
                             Text {
                                 width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
-                                text: window.t("可按需下载，或一键下载全部 12 个语言包。下载不会切换识别语言，选择后保存生效。识别失败时会尝试 Windows OCR。",
-                                    "Download individual packs or all 12 at once. Downloads do not change the recognition language; select and save to switch. Windows OCR is tried if recognition fails.")
-                            }
-                            FlatButton {
-                                objectName: "ocr-download-all"
-                                width: parent.width
-                                enabled: !backend.state.ocrDownloading
-                                text: backend.state.ocrAll && backend.state.ocrAll.ready
-                                    ? window.t("全部已下载 · 校验并修复", "All installed · verify and repair")
-                                    : window.t("一键下载全部语言 · ", "Download all languages · ")
-                                        + ((backend.state.ocrAll ? backend.state.ocrAll.remaining : 0) / 1000000).toFixed(1) + " MB"
-                                onClicked: backend.action("downloadAllOcr", null)
-                            }
-                            Text {
-                                width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
-                                text: window.t("全部约 129.7 MB；已下载且校验通过的文件会跳过，共用文件只下载一次。可随时取消，再次点击会继续补齐。",
-                                    "About 129.7 MB in total. Verified files are skipped; shared files download once. Cancel anytime and click again to finish the missing files.")
+                                text: window.t("切换语言后保存。未下载时使用 Windows OCR；已有文件会跳过。",
+                                    "Save after switching language. Windows OCR is used until downloaded; installed files are reused.")
                             }
                             Row {
                                 objectName: "ocr-progress"
-                                spacing: 12; visible: !!backend.state.ocrDownloading
+                                spacing: 8; visible: !!backend.state.ocrDownloading
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter; color: Theme.subtext; font.pixelSize: 12
-                                    text: window.t("正在下载 ", "Downloading ") + (backend.state.ocrReceived / 1000000).toFixed(1)
+                                    text: window.t("下载中 ", "Downloading ") + (backend.state.ocrReceived / 1000000).toFixed(1)
                                         + " / " + (backend.state.ocrTotal / 1000000).toFixed(1) + " MB"
                                 }
-                                FlatButton { objectName: "ocr-cancel"; text: window.t("取消下载", "Cancel download"); onClicked: backend.action("cancelOcr", null) }
+                                FlatButton {
+                                    objectName: "ocr-cancel"; height: 28; textPixelSize: 12; flat: true
+                                    text: window.t("取消", "Cancel"); onClicked: backend.action("cancelOcr", null)
+                                }
                             }
                             Text {
                                 visible: !!backend.state.ocrMessage; text: backend.state.ocrMessage || ""
                                 width: parent.width; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12
-                            }
-                            Repeater {
-                                model: backend.state.ocrLanguages || []
-                                delegate: Item {
-                                    id: ocrRow
-                                    required property var modelData
-                                    width: ocrColumn.width; height: 38
-                                    FlatButton {
-                                        objectName: "ocr-language-" + ocrRow.modelData.id
-                                        width: parent.width - ocrDownload.width - 12
-                                        text: (window.chinese ? ocrRow.modelData.name : ocrRow.modelData.nameEn)
-                                            + (ocrRow.modelData.id === "en" ? window.t("（默认）", " (default)") : "")
-                                        highlighted: backend.state.ocrLanguage === ocrRow.modelData.id
-                                        onClicked: backend.action("ocrLanguage", ocrRow.modelData.id)
-                                    }
-                                    FlatButton {
-                                        id: ocrDownload
-                                        objectName: "ocr-download-" + ocrRow.modelData.id
-                                        anchors.right: parent.right
-                                        enabled: !backend.state.ocrDownloading
-                                        text: ocrRow.modelData.ready ? window.t("已下载 · 修复", "Installed · repair")
-                                            : window.t("下载 ", "Download ") + (ocrRow.modelData.remaining / 1000000).toFixed(1) + " MB"
-                                        onClicked: backend.action("downloadOcr", ocrRow.modelData.id)
-                                    }
-                                }
                             }
                         }
                     }

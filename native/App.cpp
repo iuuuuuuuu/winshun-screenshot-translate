@@ -1561,6 +1561,7 @@ void App::showSettings()
     m_configBackend.update({{"home",true}});publishTests();
     if(!m_config.window)m_config=view("qrc:/qt/qml/WinShun/Settings.qml",&m_configBackend);
     m_config.window->setProperty("iconOptionsOpen",false);
+    m_config.window->setProperty("ocrLanguagesOpen",false);
     if(auto scroll=m_config.window->findChild<QObject*>("settings-scroll"))scroll->setProperty("contentY",0);
     auto screen=QGuiApplication::screenAt(m_mouse());if(!screen)screen=QGuiApplication::primaryScreen();
     WindowSizeMemory::show(m_config.window,screen);

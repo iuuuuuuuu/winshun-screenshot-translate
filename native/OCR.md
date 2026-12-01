@@ -1,12 +1,12 @@
 # Optional local OCR
 
 The plugin defaults to the English PP-OCRv5 mobile recognizer. Users download the
-English pack or select another language under Settings → Screenshot text recognition.
-The **Download all languages** button above the language list installs all 12 packs.
+English pack or select another language under Settings → Text recognition (OCR).
+The compact **Download all** button beside the current-language selector installs all 12 packs.
+Click the current language to expand a two-column picker; choosing a language collapses it.
 It shows the remaining download size, skips existing files only after checksum
-verification, and downloads shared files once. Progress and cancellation stay above
-the language list. Canceling keeps completed files; clicking again fills missing or
-damaged files. Once installed, **All installed · verify and repair** checks every file.
+verification, and downloads shared files once. Progress and cancellation appear only while downloading. Canceling keeps completed files; clicking again fills missing or
+damaged files. Once installed, **Repair all** checks every file.
 Downloading all packs does not change the recognition language or engine, and does
 not enable automatic language selection. English remains the default.
 Selection takes effect on Save. No models, ONNX Runtime DLLs or Python are bundled.
