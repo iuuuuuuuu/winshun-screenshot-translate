@@ -127,6 +127,50 @@ bool inkBridges(const QImage& image,QRectF a,QRectF b)
         if(high-low>=48){++ink;blank=0;}else if(++blank>limit)return false;
     }return ink>=2;
 }
+// OCR can drop arrows, slashes and apostrophes inside a sentence. Unread ink
+// within the line's own band keeps one translation unit; a blank stretch or a
+// divider taller than the text still separates columns.
+bool glyphsBetween(const QImage& image,QRectF a,QRectF b,double h)
+{
+    if(b.left()-a.right()>h*6)return false;
+    const int top=int(std::floor(std::min(a.top(),b.top()))),bottom=int(std::ceil(std::max(a.bottom(),b.bottom())));
+    const auto tone=inkTone(image,QRectF(QPointF(a.right(),top),QPointF(b.left(),bottom)));
+    if(!tone.valid)return false;
+    // A bold label beside a grey caption ("Sogou  Option 2") is two
+    // controls; words split by a dropped glyph share one text colour.
+    const auto left=inkTone(image,a),right=inkTone(image,b);
+    if(!left.valid||!right.valid)return false;
+    const int text=qGray(left.foreground.rgb());
+    if(std::abs(text-qGray(right.foreground.rgb()))>40||std::abs(text-qGray(tone.foreground.rgb()))>48)return false;
+    const int above=std::max(0,int(std::floor(top-h*.4))),below=std::min(image.height()-1,int(std::ceil(bottom+h*.4)));
+    const int limit=std::max(10,qRound(h));int blank=0,ink=0;
+    for(int x=std::max(0,int(std::ceil(a.right())));x<std::min(image.width(),int(std::floor(b.left())));++x){
+        bool inside=false,up=false,down=false;
+        for(int y=above;y<=below;++y){
+            if(std::abs(qGray(image.pixel(x,y))-tone.background)<=48)continue;
+            if(y<top-1)up=true;else if(y>bottom+1)down=true;else inside=true;
+        }
+        if(inside&&up&&down)return false;
+        if(inside){++ink;blank=0;}else if(++blank>limit)return false;
+    }
+    return ink>=2;
+}
+// Small dashes and bullets are often missing from OCR. A short, flat mark
+// just left of a row's first word starts a list item; its pixels stay intact.
+bool listMarkerBefore(const QImage& image,const QList<Block>& words,QRectF first,double h)
+{
+    const QRect region=QRectF(QPointF(first.left()-h*2.2,first.top()),QPointF(first.left()-std::max(2.,h*.3),first.bottom()))
+        .toAlignedRect().intersected(image.rect());
+    if(region.width()<4||region.height()<4)return false;
+    for(const auto& word:words)if(word.box.intersects(QRectF(region)))return false;
+    const auto tone=inkTone(image,QRectF(region));if(!tone.valid)return false;
+    QRect ink;
+    for(int y=region.top();y<=region.bottom();++y)for(int x=region.left();x<=region.right();++x)
+        if(std::abs(qGray(image.pixel(x,y))-tone.background)>60)ink=ink.united(QRect(x,y,1,1));
+    if(ink.isEmpty()||ink.left()<=region.left()+1)return false;
+    return ink.width()>=h*.2&&ink.width()<=h*1.1&&ink.height()<=h*.6&&
+        ink.center().y()>=first.top()+h*.15&&ink.center().y()<=first.bottom();
+}
 QRect ocrInkBounds(const QImage& image,Cancel cancel)
 {
     if(image.isNull())return {};
@@ -341,7 +385,7 @@ QString screenshotTranslationText(const QString& text)
     }
     return out.trimmed();
 }
-QList<Block> groupWords(QList<Block> words)
+QList<Block> groupWords(QList<Block> words,const QImage* image)
 {
     std::sort(words.begin(),words.end(),[](auto& a,auto& b){return a.box.y()==b.box.y()?a.box.x()<b.box.x():a.box.y()<b.box.y();});
     QList<QList<Block>> rows;
@@ -377,10 +421,13 @@ QList<Block> groupWords(QList<Block> words)
     for(int i=0;i<rows.size();++i)for(int j=i+1;j<rows.size();){
         bool join=false;
         for(const auto& a:rows[i])for(const auto& b:rows[j]){
-            if(a.ocrLine&&b.ocrLine&&a.ocrLine!=b.ocrLine)continue;
             const auto x=a.box,y=b.box;const double h=std::max(x.height(),y.height());
             const double gap=std::max({x.left()-y.right(),y.left()-x.right(),0.});
             const double overlap=std::min(x.bottom(),y.bottom())-std::max(x.top(),y.top());
+            // WinRT can split one sentence into two lines on the same row.
+            // Rejoin only at word spacing so separate columns stay apart.
+            if(a.ocrLine&&b.ocrLine&&a.ocrLine!=b.ocrLine&&
+                (gap>std::max(12.,h*.9)||std::abs(x.center().y()-y.center().y())>h*.3))continue;
             if(gap<=std::max(18.,h*1.6)&&overlap>=std::min(x.height(),y.height())*.5&&
                 std::abs(x.center().y()-y.center().y())<=h*.5){join=true;break;}
         }
@@ -400,7 +447,7 @@ QList<Block> groupWords(QList<Block> words)
         std::sort(rows.begin()+begin,rows.begin()+end,[&](const auto& a,const auto& b){return bounds(a).left()<bounds(b).left();});
         begin=end;
     }
-    QList<Block> out;int paragraph=-1;
+    QList<Block> out;int paragraph=-1,paragraphRows=0;QRectF lastRow;
     for(auto row:rows){
         std::sort(row.begin(),row.end(),[](auto& a,auto& b){return a.box.x()<b.box.x();});
         QList<double> heights;for(auto w:row)heights<<w.box.height();std::sort(heights.begin(),heights.end());
@@ -413,7 +460,7 @@ QList<Block> groupWords(QList<Block> words)
         }};
         for(int i=0;i<row.size();++i){
             auto w=row[i];
-            if(!run.text.isEmpty()&&w.box.x()-prev.box.right()>limit)flush();
+            if(!run.text.isEmpty()&&w.box.x()-prev.box.right()>limit&&!(image&&glyphsBetween(*image,prev.box,w.box,h)))flush();
             if(!fontSizes.isEmpty()&&wordScript(w)&&w.text.size()>=2&&prev.text.size()>=2&&w.box.x()-prev.box.right()>std::min(w.box.height(),prev.box.height())*.3){
                 const auto current=sourceFontPixels(w),previous=fontSizes.back();
                 // x-height-only words can be ~30% shorter in the same font.
@@ -444,13 +491,21 @@ QList<Block> groupWords(QList<Block> words)
         }flush();
         if(blocks.size()==1){
             auto b=blocks[0];
-            bool list=QRegularExpression("^(?:[-*•●▪◦‣]|\\d+[.)、]|[A-Za-z][.)])\\s").match(b.text).hasMatch();
-            if(paragraph>=0&&!list){
+            const bool textList=QRegularExpression("^(?:[-*•●▪◦‣]|\\d+[.)、]|[A-Za-z][.)])\\s").match(b.text).hasMatch();
+            // An unread marker sits outside the box, so wrapped lines of
+            // that item still align with its text and may continue it.
+            const bool markList=!textList&&image&&listMarkerBefore(*image,words,b.box,h);
+            if(paragraph>=0&&!textList&&!markList){
                 auto& p=out[paragraph];double gap=b.box.y()-p.box.bottom();
-                if(std::abs(p.box.x()-b.box.x())<=h*.6&&gap>=-2&&gap<=std::max(8.,h)&&std::abs(p.glyphHeight-h)<=3){
-                    p.text+="\n"+b.text;p.box=p.box.united(b.box);continue;
+                // Descenders make a short wrapped row look taller; compare font
+                // size there, but only after a line that ran to the margin.
+                const bool wrapped=paragraphRows>1?lastRow.right()>=p.box.right()-h*2:lastRow.width()>=h*20;
+                const bool sameSize=std::abs(p.glyphHeight-h)<=3||(wrapped&&row.size()<=3&&p.fontPixels>0&&b.fontPixels>0&&
+                    std::max(p.fontPixels,b.fontPixels)<=std::min(p.fontPixels,b.fontPixels)*1.2);
+                if(std::abs(p.box.x()-b.box.x())<=h*.6&&gap>=-2&&gap<=std::max(8.,h)&&sameSize){
+                    p.text+="\n"+b.text;p.box=p.box.united(b.box);lastRow=b.box;++paragraphRows;continue;
                 }
-            }paragraph=list?-1:out.size();
+            }paragraph=textList?-1:out.size();paragraphRows=1;lastRow=b.box;
         }else paragraph=-1;
         out.append(blocks);
     }return out;
@@ -567,9 +622,52 @@ Block phraseAt(const QList<Block>& words,QPointF point,const QImage* image)
     return phrase;
 }
 namespace {
-QList<Block> screenshotBlocks(const QImage& image,const QList<Block>& words,Cancel cancel)
+// Gaps bridged by glyphsBetween can still hold words the full-page pass
+// skipped (02/14/18). Read only those gaps again; a missed arrow stays unread.
+QList<Block> recoverLineGaps(const QImage& image,QList<Block> words,Cancel cancel)
 {
-    auto blocks=groupWords(words);
+    QMap<int,QList<int>> lines;
+    for(int i=0;i<words.size();++i)if(words[i].ocrLine)lines[words[i].ocrLine]<<i;
+    QList<Block> found;int budget=24;
+    for(auto indices:lines){
+        std::sort(indices.begin(),indices.end(),[&](int a,int b){return words[a].box.left()<words[b].box.left();});
+        QList<double> heights;for(int i:indices)heights<<words[i].box.height();std::sort(heights.begin(),heights.end());
+        const double h=heights[heights.size()/2];
+        for(int k=1;k<indices.size()&&budget>0;++k){
+            if(cancel->load())return words;
+            const auto a=words[indices[k-1]].box,b=words[indices[k]].box;
+            if(b.left()-a.right()<=std::max(14.,h*1.2)||!glyphsBetween(image,a,b,h))continue;
+            const QRect crop=QRectF(QPointF(a.right()-2,std::min(a.top(),b.top())-h*.5),QPointF(b.left()+2,std::max(a.bottom(),b.bottom())+h*.5))
+                .toAlignedRect().intersected(image.rect());
+            if(crop.width()<6||crop.height()<4)continue;
+            --budget;
+            // The CJK recognizer calls an unread arrow "兮"; keep only the
+            // neighbours' scripts, digits and slashes.
+            QSet<int> scripts;
+            for(auto ch:words[indices[k-1]].text+words[indices[k]].text)if(ch.isLetter())scripts.insert(int(ch.script()));
+            for(auto word:recognize(image.copy(crop),cancel,false)){
+                word.box.translate(crop.topLeft());
+                const auto c=word.box.center();
+                if(c.x()<=a.right()||c.x()>=b.left())continue;
+                bool fits=!word.text.isEmpty(),useful=false;
+                // A thin slash next to Latin/digits is often read as Han 丿.
+                if(word.text==QString(QChar(0x4E3F))&&!scripts.contains(int(QChar::Script_Han)))word.text="/";
+                for(auto ch:word.text){
+                    if(ch.isLetter()){useful=true;fits&=scripts.contains(int(ch.script()));}
+                    else if(ch.isDigit()||ch=='/')useful=true;
+                    else if(!ch.isPunct())fits=false;
+                }
+                if(!fits||!useful)continue;
+                word.ocrLine=words[indices[k]].ocrLine;found<<word;
+            }
+        }
+    }
+    words.append(found);return words;
+}
+QList<Block> screenshotBlocks(const QImage& image,const QList<Block>& input,Cancel cancel)
+{
+    const auto words=recoverLineGaps(image,input,cancel);
+    auto blocks=groupWords(words,&image);
     struct Strip { int index; QRect crop,slot; double scale; };
     QList<Strip> strips;QList<Block> refined=blocks;QMap<int,QString> proposals;bool confirming=false;
     QImage sheet(1800,1800,QImage::Format_RGB32);sheet.fill(Qt::white);int x=12,y=12,rowHeight=0;

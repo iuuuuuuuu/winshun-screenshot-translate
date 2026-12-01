@@ -173,6 +173,32 @@ void checkScreenshotLayout()
     check(hyphens.size()==1&&st::screenshotTranslationText(hyphens[0].text)=="1.25-bit quantization","tiny Latin line-end hyphen misread as Han is repaired");
     const auto han=st::groupWords({{"这是一",{10,10,60,20},20,1},{"段文字",{74,10,60,20},20,1}});
     check(han.size()==1&&han[0].text=="这是一段文字","real Han text is never changed to hyphens");
+    {
+        // Word boxes from a dark chat transcript. OCR drops the list dash and
+        // the arrow; a descender-only wrap row is taller than the row above.
+        const QColor background(40,44,52),ink(220,220,220);
+        QImage page(1000,600,QImage::Format_RGB32);page.fill(background);
+        QImage plain(page);
+        {QPainter p(&page);p.fillRect(32,275,7,2,ink);p.fillRect(32,344,7,2,ink);
+            p.setPen(QPen(ink,2));p.drawLine(434,552,448,552);p.drawLine(443,547,448,552);p.drawLine(443,557,448,552);}
+        QList<st::Block> words{{"Treat",{49,270,44,12},12,1},{"the",{103,270,26,12},12,1},{"current",{140,270,62,12},12,1},
+            {"driven",{50,292,53,13},13,2},{"by",{113,293,17,16},16,2},{"a",{140,295,8,10},10,2},{"separate",{158,293,71,15},15,2},
+            {"subagent.",{50,316,78,16},16,3},
+            {"07",{50,338,17,13},13,4},{"can't",{77,338,44,13},13,4},{"run",{131,341,25,10},10,4},{"in",{167,338,17,13},13,4},{"parallel.",{194,338,78,15},15,4},
+            {"then",{337,546,35,12},12,5},{":",{376,549,4,9},9,5},{"boot",{392,546,35,12},12,5},{"log",{455,546,26,15},15,5},{"in",{491,545,17,12},12,5}};
+        auto paintWords=[&](QImage& target){
+            QPainter p(&target);QFont font("Segoe UI");p.setPen(ink);
+            for(const auto& w:words){font.setPixelSize(std::max(9,qRound(w.box.height())));p.setFont(font);p.drawText(w.box,Qt::AlignLeft|Qt::AlignVCenter,w.text);}
+        };
+        paintWords(page);paintWords(plain);
+        auto blocks=st::groupWords(words,&page);
+        check(blocks.size()==3&&blocks[0].text.endsWith("\nsubagent."),"descender-only wrap row stays in its paragraph");
+        check(blocks[1].text.startsWith("07 can't"),"unread dash marker starts a separate list item");
+        check(blocks[2].text=="then: boot log in","unread arrow inside a sentence keeps one translation block");
+        blocks=st::groupWords(words,&plain);
+        check(blocks.size()==3&&blocks[0].text.contains("\n07 can't")&&blocks[1].text=="then: boot"&&blocks[2].text=="log in",
+            "without marker ink, aligned rows join and a blank gap still splits");
+    }
     for(bool dark:{false,true}){
         QImage image(400,300,QImage::Format_RGB32);image.fill(dark?QColor(30,30,30):Qt::white);
         QPainter paint(&image);QFont font("Segoe UI");font.setPixelSize(18);paint.setFont(font);
