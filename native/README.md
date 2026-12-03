@@ -1,6 +1,6 @@
-# 截图翻译 0.4.46：原生版构建与验证
+# 截图翻译 0.4.47：原生版构建与验证
 
-0.4.46 改进截图中多栏正文的段落识别，并保留表格边线和对齐。`--core` 覆盖跨行正文、译文字号、表格排版和性能表术语。
+0.4.47 改进截图中多栏正文的段落识别，并保留表格边线和对齐。`--core` 覆盖跨行正文、译文字号、表格排版和性能表术语。
 
 0.4.45 将 OCR 设置改为紧凑布局，语言与下载操作同排，语言列表按需展开为两列。`--ocr-settings` 检查中英文、浅深主题、720/940 窗口宽度和按钮边界；配合 `--scale 1.5` 验证高缩放。
 
@@ -58,7 +58,7 @@ Firefox 选区回归：`python -B native/test_selection_firefox.py --driver <gec
 ## 安装和回退
 
 在 WinShun 设置 → 插件 → 从压缩包安装，选择
-`iuuuuuuuu.screenshot-translate-0.4.46.wsplugin`。运行时不检查或启动 Python。
+`iuuuuuuuu.screenshot-translate-0.4.47.wsplugin`。运行时不检查或启动 Python。
 包内包括启动器、应用 DLL、少量 Visual C++ 依赖、许可和文档；DLL 内包含 QML 控件与授权图标字体。
 现有渠道、热键、代理、偏好和 DPAPI 密钥格式保持兼容，不迁移或删除用户的数据目录。
 

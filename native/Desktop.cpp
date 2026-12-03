@@ -665,6 +665,11 @@ QList<Block> groupWords(QList<Block> words,const QImage* image)
                 ++nearest->lineCount;
                 nearest->sharedBand=parallel;
             }else{
+                // This row is now the closest line in its column. When skew
+                // makes boxes overlap, a later line must not skip this row.
+                paragraphs.removeIf([&](const Paragraph& entry){
+                    return std::abs(out[entry.index].box.left()-block.box.left())<=h*.6;
+                });
                 if(!listItem)paragraphs.append({out.size(),block,1,parallel});
                 out.append(block);
             }
