@@ -352,6 +352,7 @@ def main():
             options=[]
             for key in ("--ocr-scale","--ocr-points","--ocr-preview","--paddle-data","--paddle-language"):
                 if key in sys.argv:options.extend([key,sys.argv[sys.argv.index(key)+1]])
+            if "--ocr-preview-terms" in sys.argv:options.append("--ocr-preview-terms")
             launch(build/"native_tests.exe",["--ocr-image",str(source),*options],data,out)
             print((out/"stdout.jsonl").read_text(encoding="utf-8"))
         elif "--live-fallback" in sys.argv:

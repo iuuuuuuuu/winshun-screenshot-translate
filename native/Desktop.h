@@ -13,6 +13,7 @@ struct Block { QString text; QRectF box; double glyphHeight=16; int ocrLine=0; d
 QList<Block> filterUiIcons(const QImage& image, const QList<Block>& words);
 QList<Block> groupWords(QList<Block> words, const QImage* image=nullptr);
 QString screenshotTranslationText(const QString& text);
+QRect screenshotTableCellBounds(const QImage& image,const Block& block);
 QList<Block> recognize(const QImage& image, Cancel cancel, bool grouped=true,
     double maxScale=2., bool retryEmpty=true);
 Block recognizeAt(const QImage& image, Cancel cancel, QPointF point);

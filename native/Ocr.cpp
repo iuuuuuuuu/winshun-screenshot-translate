@@ -153,6 +153,36 @@ QImage cropQuad(const QImage& source,const Quad& q)
     QTransform transform(q.u.x(),q.u.y(),q.v.x(),q.v.y(),q.origin.x(),q.origin.y());
     QPainter painter(&crop);painter.setRenderHint(QPainter::SmoothPixmapTransform);painter.setTransform(transform.inverted());painter.drawImage(0,0,source);return crop;
 }
+QRect textInkBounds(const QImage& crop,QRect region)
+{
+    region=region.intersected(crop.rect());if(region.isEmpty())return {};
+    // DB detection deliberately pads its text band. That margin is useful to
+    // the recognizer, but it is not glyph height (especially for a lone "s").
+    // Measure visible ink in the deskewed source before mapping word geometry.
+    std::array<int,256> histogram{};
+    for(int y=region.top();y<=region.bottom();++y)for(int x=region.left();x<=region.right();++x)
+        ++histogram[qGray(crop.pixel(x,y))];
+    const int background=int(std::max_element(histogram.begin(),histogram.end())-histogram.begin());
+    QRect ink;
+    for(int y=region.top();y<=region.bottom();++y)for(int x=region.left();x<=region.right();++x)
+        if(std::abs(qGray(crop.pixel(x,y))-background)>40)ink=ink.united(QRect(x,y,1,1));
+    return ink;
+}
+Block inkWord(const QImage& crop,const QImage& image,const Quad& quad,const QString& text,
+    double left,double right,int line,bool spaceBefore,bool rotated)
+{
+    const auto ink=textInkBounds(crop,QRect(int(std::floor(left*crop.width())),0,
+        int(std::ceil(right*crop.width()))-int(std::floor(left*crop.width())),crop.height()));
+    if(ink.isEmpty()){
+        const auto box=bounds(quad,rotated?1-right:left,rotated?1-left:right).intersected(QRectF(image.rect()));
+        return {text,box,std::min(quad.height,box.height()),line,0,spaceBefore,rotated?180:0};
+    }
+    double a=double(ink.left())/crop.width(),b=double(ink.right()+1)/crop.width();
+    double top=double(ink.top())/crop.height(),bottom=double(ink.bottom()+1)/crop.height();
+    if(rotated){const auto oldA=a,oldTop=top;a=1-b;b=1-oldA;top=1-bottom;bottom=1-oldTop;}
+    auto tight=quad;tight.origin+=quad.v*(top*quad.height);tight.height=(bottom-top)*quad.height;
+    return {text,bounds(tight,a,b).intersected(QRectF(image.rect())),tight.height,line,0,spaceBefore,rotated?180:0};
+}
 struct Engine {
     // Runtime is retained until all sessions are destroyed; this also pins DLLs.
     std::shared_ptr<Runtime> runtime;
@@ -212,15 +242,14 @@ struct Engine {
                 else{if(!latin.isEmpty()){parts<<latin;latin.clear();}parts<<QString(ch);}
             }
             if(!latin.isEmpty())parts<<latin;std::reverse(parts.begin(),parts.end());
-            const auto box=bounds(quad).intersected(QRectF(image.rect()));
-            return {{parts.join(""),box,std::min(quad.height,box.height()),line,0,false,rotated?180:0}};
+            return {inkWord(crop,image,quad,parts.join(""),0,1,line,false,rotated)};
         }
         QList<Block> words;QString text;int first=-1,last=-1;bool separated=false,spaceBefore=false;
         const double extent=double(contentWidth)/width*steps;
         auto flush=[&]{if(text.isEmpty())return;
             double a=std::clamp((chars[first].step-.8)/extent,0.,1.),b=std::clamp((chars[last].step+1.2)/extent,a,1.);
-            auto box=bounds(quad,rotated?1-b:a,rotated?1-a:b).intersected(QRectF(image.rect()));
-            if(!box.isEmpty())words.append({text,box,std::min(quad.height,box.height()),line,0,spaceBefore,rotated?180:0});text.clear();first=last=-1;};
+            auto word=inkWord(crop,image,quad,text,a,b,line,spaceBefore,rotated);
+            if(!word.box.isEmpty())words.append(word);text.clear();first=last=-1;};
         for(int i=0;i<chars.size();++i){const auto& c=chars[i];
             if(c.text.trimmed().isEmpty()){flush();separated=true;continue;}
             const bool cjk=c.text.front().script()==QChar::Script_Han||c.text.front().script()==QChar::Script_Hiragana||c.text.front().script()==QChar::Script_Katakana;

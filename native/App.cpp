@@ -1,5 +1,6 @@
 #include "App.h"
 #include "SelectionCopy.h"
+#include "ScreenshotTerms.h"
 #include "Probe.h"
 #include "WindowSizeMemory.h"
 #include "TextTools.h"
@@ -758,6 +759,7 @@ void App::translatePin(QString source,QString target,QStringList parts)
             const bool switchFailed=m_pinBackend.values.value("providerSwitching").toBool()&&!error.isEmpty();
             m_pinBackend.update({{"providerSwitching",false},{"providerSwitchError",switchFailed}});
             if(!error.isEmpty()){m_pinBackend.update({{"provider",m_chinese?"渠道请求失败":"Service failed"}});status(error,false);return;}
+            refineScreenshotTerms(m_original,m_blocks,parts,data);
             QStringList original;for(auto b:m_blocks)original<<b.text;
             data["source"]=original.join('\n');m_data=data;
             m_pinBackend.update({{"translatedText",data.value("translated").toString()},{"sourceText",data.value("source").toString()},

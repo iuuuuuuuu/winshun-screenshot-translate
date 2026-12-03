@@ -1,5 +1,6 @@
 #include "Desktop.h"
 #include "SelectionCopy.h"
+#include "ScreenshotTerms.h"
 #include "Services.h"
 #include "Dictionary.h"
 #include "Ocr.h"
@@ -31,6 +32,30 @@ namespace {
 void checkPhrases()
 {
     auto check=[](bool yes,const char* message){if(!yes)throw std::runtime_error(message);};
+    {
+        QImage table(460,160,QImage::Format_RGB32);table.fill(QColor("#202020"));
+        {QPainter painter(&table);painter.setPen(Qt::white);
+            for(int x:{10,145,235,315,445})painter.drawLine(x,10,x,127);
+            for(int y:{10,48,88,127})painter.drawLine(10,y,445,y);}
+        QList<st::Block> labels{{"Scenario",{40,22,72,16},16},{"Duration",{156,22,68,16},16},
+            {"Frames",{246,22,52,16},16},{"Over\n16.7 ms",{337,18,80,24},16},
+            {"Other case",{30,61,84,16},16},{"Opening comments",{18,101,115,16},16},
+            {"Opening comments",{18,137,115,16},16}};
+        QStringList requests;for(const auto& label:labels)requests<<st::screenshotTranslationText(label.text);
+        const QJsonArray original{"剧情","期限","框架","完毕 16.7 ms","其他情况","开场白","开场白"};
+        const QJsonObject input{{"sourceLanguage","en"},{"targetLanguage","zh"},{"segments",original},
+            {"provider","google"},{"translated","uncorrected"}};
+        auto result=input;st::refineScreenshotTerms(table,labels,requests,result);
+        check(result.value("segments").toArray()==QJsonArray{"场景","耗时","帧数","超过 16.7 ms","其他情况","打开评论","开场白"}&&
+            result.value("translated").toString()=="场景\n耗时\n帧数\n超过 16.7 ms\n其他情况\n打开评论\n开场白"&&
+            result.value("provider")=="google","screenshot terminology uses frames/timing table and keeps copied text in sync");
+        result=input;QImage blank(table.size(),table.format());blank.fill(QColor("#202020"));
+        st::refineScreenshotTerms(blank,labels,requests,result);
+        check(result==input,"matching words outside a table keep service translations");
+        result=input;requests[3]="Not the OCR request";
+        st::refineScreenshotTerms(table,labels,requests,result);
+        check(result==input,"no terminology adjustment without a confirmed timing header in the request");
+    }
     QList<st::Block> words{{"Read",{10,10,42,20},20},{"this",{58,10,36,20},20},
         {"sentence.",{100,10,86,20},20},{"Next",{194,10,42,20},20},{"one!",{242,10,36,20},20},
         {"Other column",{400,10,120,20},20},{"Other row",{10,45,100,20},20}};
@@ -173,9 +198,27 @@ void checkWrappedPhrases()
     check(st::wrappedPhraseAt(labels,{30,20}).text=="Settings","stacked short UI labels stay separate");
     check(st::wrappedPhraseAt(spaced,{150,48}).text.isEmpty(),"blank between paragraphs does not select a phrase");
 }
+void checkScreenshotTableGrouping()
+{
+    QImage table(168,128,QImage::Format_RGB32);table.fill(QColor(52,52,52));
+    const QList<st::Block> words{{"Over",{12,20,25,14},14,1},{"16.7",{43,20,25,14},14,1},
+        {"Main",{77,20,30,14},14,1},{"thread",{80,44,43,14},14,2},
+        {"busy",{96,66,29,14},14,3},{"47",{78,92,21,14},14,4}};
+    {
+        QPainter painter(&table);painter.setPen(QColor(246,246,246));
+        painter.drawLine(73,8,73,119);
+        painter.drawLine(159,8,159,119);
+        painter.drawLine(8,86,159,86);
+        painter.drawLine(39,24,39,30); // short stroke in a word gap
+    }
+    const auto blocks=st::groupWords(words,&table);
+    if(blocks.size()!=3||blocks[0].text!="Over 16.7"||blocks[1].text!="Main\nthread\nbusy"||blocks[2].text!="47")
+        throw std::runtime_error("screenshot table rules preserve column and row boundaries");
+}
 void checkScreenshotLayout()
 {
     auto check=[](bool yes,const char* message){if(!yes)throw std::runtime_error(message);};
+    checkScreenshotTableGrouping();
     check(st::screenshotTranslationText("A sentence wraps\nonto the next line.")=="A sentence wraps onto the next line.","OCR soft wraps join before translation");
     check(st::screenshotTranslationText("1.25-\nbit and 30B-\nA3B, real-\nworld")=="1.25-bit and 30B-A3B, real-world","printed hyphens preserve model names and compounds");
     check(st::screenshotTranslationText(QString("trans%1\nlation").arg(QChar(0x00ad)))=="translation","explicit discretionary hyphen is removed");
@@ -185,6 +228,22 @@ void checkScreenshotLayout()
     auto paragraph=st::groupWords({{"Long sentence continues",{10,10,270,20},20,1},
         {"over the next row.",{10,42,220,20},20,2},{"Separate paragraph.",{10,115,230,20},20,3}});
     check(paragraph.size()==2&&st::screenshotTranslationText(paragraph[0].text)=="Long sentence continues over the next row.","paragraph geometry excludes blank paragraph gap");
+    {
+        // A screenshot with a sidebar beside a transcript. Test both engines'
+        // line layouts: a shared OCR line and separate lines on the same band.
+        const QString first="The phone runs at 120 Hz, so I count";
+        const QString next="frames over 8.3 ms as well.";
+        for(int sidebarId:{1,101}){
+            const auto blocks=st::groupWords({{"Settings",{10,11,73,14},14,sidebarId},
+                {first,{210,10,345,15},15,1},{"History",{10,35,61,14},14,sidebarId+1},
+                {next,{209,34,251,14},14,2},{"Log",{10,59,36,14},14,sidebarId+2},
+                {"Separate paragraph.",{210,88,199,15},15,4}});
+            QStringList actual;
+            for(const auto& block:blocks)actual<<st::screenshotTranslationText(block.text);
+            check(actual==QStringList{"Settings",first+' '+next,"History","Log","Separate paragraph."},
+                "wrapped transcript stays in its own column beside separate sidebar labels");
+        }
+    }
     auto bullets=st::groupWords({{"• First item",{10,10,180,20},20,1},{"• Second item",{10,42,180,20},20,2}});
     check(bullets.size()==2,"OCR bullet items keep separate translation blocks");
     const auto hyphens=st::groupWords({{"1.25",{10,10,45,20},20,1},{"一",{57,21,9,3},3,1},
@@ -272,6 +331,50 @@ void checkScreenshotLayout()
         check(inkBounds.height()>=size*.7&&inkBounds.height()<=size*1.2,"translation tracks small and large original fonts without fixed clamps");
         check(std::abs(inkBounds.top()-ink.top())<=2,"translated ink aligns with source ink");
         check(!selectable.isEmpty()&&selectable.first().text=="设置","new font layout retains selectable translated text");
+    }
+    {
+        QImage source(290,125,QImage::Format_RGB32);source.fill(QColor("#343434"));
+        const QRectF bounds(12,15,170,58);
+        {
+            QPainter paint(&source);
+            paint.setPen(QColor("#EEEEEE"));
+            paint.drawLine(8,77,196,77);paint.drawLine(196,8,196,77);
+            QFont font("Consolas");font.setPixelSize(18);paint.setFont(font);
+            paint.drawText(12,28,"Original first row");
+            paint.drawText(12,50,"Original second row");
+            paint.drawText(12,72,"Original third row");
+        }
+        QList<ws::capture::RedactLine> lines;
+        const QList<st::Block> blocks{{"Original first row\nOriginal second row\nOriginal third row",bounds,14,1,18}};
+        const QString text="这是第一段原文内容。这是第二段原文内容。";
+        st::translatedImage(source,blocks,{text},true,&lines);
+        QString visible;
+        for(const auto& line:lines)visible+=line.text;
+        check(visible==text&&lines.size()>1,"compact terminal paragraph fits and remains fully selectable");
+        const auto result=st::translatedImage(source,blocks,{text.repeated(8)},true,&lines);
+        check(!lines.isEmpty()&&lines.last().text.endsWith(QChar(0x2026)),"overflow shows a readable ellipsis instead of clipped glyphs");
+        for(const auto& line:lines)
+            check(line.quad.boundingRect().bottom()<=77&&line.quad.boundingRect().right()<=196,"selectable overlay stays inside the cell");
+        check(result.copy(8,77,189,1)==source.copy(8,77,189,1)&&result.copy(196,8,1,70)==source.copy(196,8,1,70),
+            "translated terminal overlay preserves table rules");
+    }
+    {
+        QImage source(325,46,QImage::Format_RGB32);source.fill(Qt::white);
+        QPainter painter(&source);
+        painter.setPen(Qt::black);
+        for(int x:{3,109,215,321})painter.drawLine(x,3,x,42);
+        painter.drawLine(3,3,321,3);painter.drawLine(3,42,321,42);
+        painter.end();
+        const QList<st::Block> blocks{{"Title",{12,17,37,13},13,1,18},
+            {"Title",{144,17,37,13},13,1,18},{"Title",{275,17,37,13},13,1,18}};
+        QList<ws::capture::RedactLine> selected;
+        const auto output=st::translatedImage(source,blocks,{"标题","标题","标题"},false,&selected);
+        check(selected.size()==3,"table captions stay selectable");
+        check(std::abs(selected[0].quad.boundingRect().left()-12)<=3&&
+            std::abs(selected[1].quad.boundingRect().center().x()-162)<=3&&
+            std::abs(selected[2].quad.boundingRect().right()-312)<=3,
+            "table captions follow left, centered, and right source alignment");
+        check(output.copy(3,3,319,1)==source.copy(3,3,319,1),"table captions preserve the border");
     }
     {
         QImage source(300,90,QImage::Format_RGB32);source.fill(Qt::white);
@@ -504,6 +607,12 @@ int main(int argc,char** argv)
                     const auto mapping=QJsonDocument::fromJson(translations.readAll()).object();
                     for(const auto& block:blocks)segments<<mapping.value(block.text).toString(block.text);
                 }else for(const auto& block:blocks)segments<<block.text;
+                if(args.contains("--ocr-preview-terms")){
+                    QStringList request;for(const auto& block:blocks)request<<st::screenshotTranslationText(block.text);
+                    QJsonObject result{{"sourceLanguage","en"},{"targetLanguage","zh"},{"segments",QJsonArray::fromStringList(segments)}};
+                    st::refineScreenshotTerms(image,blocks,request,result);
+                    segments.clear();for(auto segment:result.value("segments").toArray())segments<<segment.toString();
+                }
                 st::translatedImage(image,blocks,segments,false).save(path+".png");
             }
             QJsonArray pointed;

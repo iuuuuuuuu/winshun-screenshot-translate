@@ -144,6 +144,106 @@ bool thinRightArrow(const QImage& image,QRectF area,double lineHeight)
     for(auto point:points)if(point.x()>=neck){upper+=point.y()<middle-1;lower+=point.y()>middle+1;}
     return shaft>=(neck-ink.left())*.8&&upper>=2&&lower>=2;
 }
+// Look for a continuous pixel rule that contrasts with both of its flanks.
+// Broad changes in background colour and short glyph strokes do not qualify.
+int rasterRule(const QImage& image,QRect search,Qt::Orientation direction,int minimumSpan,bool reverse=false)
+{
+    minimumSpan=std::max(1,minimumSpan);
+    const bool vertical=direction==Qt::Vertical;
+    const auto inside=image.rect().adjusted(vertical?2:0,vertical?0:2,vertical?-2:0,vertical?0:-2);
+    search=search.intersected(inside);
+    if(search.isEmpty())return -1;
+    const int first=vertical?search.left():search.top(),last=vertical?search.right():search.bottom();
+    const int start=vertical?search.top():search.left(),end=vertical?search.bottom():search.right();
+    if(minimumSpan>end-start+1)return -1;
+    auto tone=[&](int across,int along){return qGray(vertical?image.pixel(across,along):image.pixel(along,across));};
+    for(int offset=0;offset<=last-first;++offset){
+        const int across=reverse?last-offset:first+offset;
+        int span=0,sign=0;
+        for(int along=start;along<=end&&span+end-along+1>=minimumSpan;++along){
+            const int center=tone(across,along);
+            const int before=center-tone(across-2,along),after=center-tone(across+2,along);
+            const int contrast=before>=36&&after>=36?1:before<=-36&&after<=-36?-1:0;
+            span=contrast==0?0:contrast==sign?span+1:1;
+            sign=contrast;
+            if(span>=minimumSpan)return across;
+        }
+    }
+    return -1;
+}
+bool columnRuleBetween(const QImage& image,QRectF left,QRectF right,double rowHeight)
+{
+    const int x=qCeil(left.right()),end=qFloor(right.left());
+    if(x>=end||left.bottom()<right.top()||right.bottom()<left.top())return false;
+    const int top=qFloor(std::min(left.top(),right.top())-rowHeight*.5);
+    const int bottom=qCeil(std::max(left.bottom(),right.bottom())+rowHeight*.5);
+    const int span=std::max(8,qCeil(std::max({rowHeight,left.height(),right.height()})*1.3));
+    return rasterRule(image,QRect(x,top,end-x,bottom-top+1),Qt::Vertical,span)>=0;
+}
+bool rowRuleBetween(const QImage& image,QRectF above,QRectF below)
+{
+    const auto left=qCeil(std::max(above.left(),below.left())),right=qFloor(std::min(above.right(),below.right()));
+    const auto top=qCeil(above.bottom()),bottom=qFloor(below.top());
+    if(right<=left||bottom<=top)return false;
+    return rasterRule(image,QRect(left,top,right-left,bottom-top),Qt::Horizontal,std::max(14,qCeil((right-left)*.75)))>=0;
+}
+QPair<int,int> tableColumnRules(const QImage& image,QRect box,double glyphHeight)
+{
+    const int reach=qCeil(glyphHeight*8),span=std::max(qCeil(glyphHeight*1.3),box.height()-2);
+    const int top=box.top()-qCeil(glyphHeight*.3),height=box.height()+2*qCeil(glyphHeight*.3);
+    const auto left=rasterRule(image,QRect(box.left()-reach,top,reach,height),Qt::Vertical,span,true);
+    const auto right=rasterRule(image,QRect(box.right()+1,top,reach,height),Qt::Vertical,span);
+    return {left,right};
+}
+bool sameTableCell(const QImage& image,const Block& above,const Block& below)
+{
+    const double height=std::max(above.glyphHeight,below.glyphHeight);
+    const double gap=below.box.top()-above.box.bottom();
+    if(gap<0||gap>height||above.box.right()+height<below.box.left()||below.box.right()+height<above.box.left())return false;
+    if(std::abs(above.glyphHeight-below.glyphHeight)>height*.4){
+        // OCR boxes sometimes include extra whitespace. Actual cell rules
+        // can still prove that the two lines belong to the same header.
+        const auto cell=screenshotTableCellBounds(image,above);
+        return !cell.isEmpty()&&cell==screenshotTableCellBounds(image,below);
+    }
+
+    const auto [left,right]=tableColumnRules(image,above.box.united(below.box).toAlignedRect(),height);
+    if(left<0||right<0)return false;
+    const QPair<int,int> rules{left,right};
+    if(tableColumnRules(image,above.box.toAlignedRect(),above.glyphHeight)!=rules||
+        tableColumnRules(image,below.box.toAlignedRect(),below.glyphHeight)!=rules)return false;
+
+    const int top=qCeil(above.box.bottom()),bottom=qFloor(below.box.top());
+    return rasterRule(image,QRect(left+1,top,right-left-1,bottom-top+1),Qt::Horizontal,
+        std::max(14,qCeil((right-left-1)*.75)))<0;
+}
+QList<Block> mergeTableContinuations(const QImage& image,QList<Block> blocks)
+{
+    QList<Block> merged;
+    QList<int> recent;
+    for(auto& block:blocks){
+        // Each candidate ends close enough to the incoming row to wrap.
+        recent.removeIf([&](int i){
+            return block.box.top()-merged[i].box.bottom()>std::max(block.glyphHeight,merged[i].glyphHeight);
+        });
+        auto previous=std::find_if(recent.crbegin(),recent.crend(),[&](int i){
+            return sameTableCell(image,merged[i],block);
+        });
+        if(previous==recent.crend()){
+            recent<<merged.size();
+            merged<<std::move(block);
+        }else{
+            auto& cell=merged[*previous];
+            if(cell.glyphHeight>block.glyphHeight*1.65){
+                cell.glyphHeight=block.glyphHeight;
+                cell.fontPixels=block.fontPixels;
+            }
+            cell.text+='\n'+block.text;
+            cell.box=cell.box.united(block.box);
+        }
+    }
+    return merged;
+}
 // OCR can drop arrows, slashes and apostrophes inside a sentence. Unread ink
 // within the line's own band keeps one translation unit; a blank stretch or a
 // divider taller than the text still separates columns.
@@ -454,6 +554,7 @@ QList<Block> groupWords(QList<Block> words,const QImage* image)
     // Separate columns can have slightly different glyph tops. Within each
     // visual row, read left to right without using a remote column as an anchor.
     auto bounds=[](const QList<Block>& row){QRectF box;for(const auto& word:row)box=box.united(word.box);return box;};
+    QList<bool> sharedBand(rows.size(),false);
     for(int begin=0;begin<rows.size();){
         const auto first=bounds(rows[begin]);int end=begin+1;
         while(end<rows.size()){
@@ -462,10 +563,24 @@ QList<Block> groupWords(QList<Block> words,const QImage* image)
             ++end;
         }
         std::sort(rows.begin()+begin,rows.begin()+end,[&](const auto& a,const auto& b){return bounds(a).left()<bounds(b).left();});
+        if(end>begin+1)std::fill(sharedBand.begin()+begin,sharedBand.begin()+end,true);
         begin=end;
     }
-    QList<Block> out;int paragraph=-1,paragraphRows=0;QRectF lastRow;
-    for(auto row:rows){
+    struct Paragraph {
+        qsizetype index;
+        Block lastLine;
+        int lineCount;
+        bool sharedBand;
+    };
+    const QRegularExpression listPrefix("^(?:[-*•●▪◦‣]|\\d+[.)、]|[A-Za-z][.)])\\s");
+    auto looksLikeProse=[](const Block& line){
+        return line.box.width()>=sourceFontPixels(line)*12&&
+            (line.text.count(' ')>=5||std::count_if(line.text.begin(),line.text.end(),cjk)>=12);
+    };
+    QList<Paragraph> paragraphs;
+    QList<Block> out;
+    for(qsizetype rowIndex=0;rowIndex<rows.size();++rowIndex){
+        auto row=rows[rowIndex];
         std::sort(row.begin(),row.end(),[](auto& a,auto& b){return a.box.x()<b.box.x();});
         QList<double> heights;for(auto w:row)heights<<w.box.height();std::sort(heights.begin(),heights.end());
         double h=heights[heights.size()/2],limit=std::max(14.,h*1.2);
@@ -477,7 +592,11 @@ QList<Block> groupWords(QList<Block> words,const QImage* image)
         }};
         for(int i=0;i<row.size();++i){
             auto w=row[i];
-            if(!run.text.isEmpty()&&w.box.x()-prev.box.right()>limit&&!(image&&glyphsBetween(*image,prev.box,w.box,h)))flush();
+            if(!run.text.isEmpty()){
+                const double gap=w.box.left()-prev.box.right();
+                const bool separated=gap>limit&&!(image&&glyphsBetween(*image,prev.box,w.box,h));
+                if(separated||(image&&columnRuleBetween(*image,prev.box,w.box,h)))flush();
+            }
             if(!fontSizes.isEmpty()&&wordScript(w)&&w.text.size()>=2&&prev.text.size()>=2&&w.box.x()-prev.box.right()>std::min(w.box.height(),prev.box.height())*.3){
                 const auto current=sourceFontPixels(w),previous=fontSizes.back();
                 // x-height-only words can be ~30% shorter in the same font.
@@ -506,29 +625,52 @@ QList<Block> groupWords(QList<Block> words,const QImage* image)
                 if(w.spaceBefore||(!thinHyphen&&!numericJoin&&!QString(",.!?:;，。！？：；、)]}）】》」』”’").contains(w.text.front())&&!(cjk(run.text.back())&&cjk(w.text.front()))&&w.box.x()-prev.box.right()>std::max(1.,std::min(prev.box.height(),w.box.height())*.16)))run.text+=" ";
                 run.text+=w.text;run.box=run.box.united(w.box);
             }
-            if(std::any_of(w.text.begin(),w.text.end(),[](QChar c){return c.isLetter();}))fontSizes<<sourceFontPixels(w);
+            if(std::any_of(w.text.begin(),w.text.end(),[](QChar c){return c.isLetterOrNumber();}))fontSizes<<sourceFontPixels(w);
             prev=w;
         }flush();
-        if(blocks.size()==1){
-            auto b=blocks[0];
-            const bool textList=QRegularExpression("^(?:[-*•●▪◦‣]|\\d+[.)、]|[A-Za-z][.)])\\s").match(b.text).hasMatch();
-            // An unread marker sits outside the box, so wrapped lines of
-            // that item still align with its text and may continue it.
-            const bool markList=!textList&&image&&listMarkerBefore(*image,words,b.box,h);
-            if(paragraph>=0&&!textList&&!markList){
-                auto& p=out[paragraph];double gap=b.box.y()-p.box.bottom();
-                // Descenders make a short wrapped row look taller; compare font
-                // size there, but only after a line that ran to the margin.
-                const bool wrapped=paragraphRows>1?lastRow.right()>=p.box.right()-h*2:lastRow.width()>=h*20;
-                const bool sameSize=std::abs(p.glyphHeight-h)<=3||(wrapped&&row.size()<=3&&p.fontPixels>0&&b.fontPixels>0&&
-                    std::max(p.fontPixels,b.fontPixels)<=std::min(p.fontPixels,b.fontPixels)*1.2);
-                if(std::abs(p.box.x()-b.box.x())<=h*.6&&gap>=-2&&gap<=std::max(8.,h)&&sameSize){
-                    p.text+="\n"+b.text;p.box=p.box.united(b.box);lastRow=b.box;++paragraphRows;continue;
-                }
-            }paragraph=textList?-1:out.size();paragraphRows=1;lastRow=b.box;
-        }else paragraph=-1;
-        out.append(blocks);
-    }return out;
+        const bool parallel=sharedBand[rowIndex]||blocks.size()>1;
+        for(const auto& block:blocks){
+            paragraphs.removeIf([&](const Paragraph& entry){
+                return block.box.top()-entry.lastLine.box.bottom()>std::max({8.,h,entry.lastLine.glyphHeight})+h*.5;
+            });
+            const bool listItem=listPrefix.match(block.text).hasMatch();
+            Paragraph* nearest=nullptr;
+            double bestDistance=std::numeric_limits<double>::infinity();
+            if(!listItem)for(auto& entry:paragraphs){
+                const auto& first=out[entry.index];
+                const auto& last=entry.lastLine;
+                const double gap=block.box.top()-last.box.bottom();
+                const double indent=std::abs(first.box.left()-block.box.left());
+                if(indent>h*.6||gap < -2||gap>std::max(8.,h))continue;
+                // Other controls on a visual row must not interrupt prose or
+                // turn stacked labels into a paragraph.
+                if((parallel||entry.sharedBand)&&!looksLikeProse(last))continue;
+                // A short closing line with descenders can have taller glyphs
+                // than the rest of a paragraph at the very same font size.
+                const bool wrapped=entry.lineCount>1?last.box.right()>=first.box.right()-h*2:last.box.width()>=h*20;
+                const bool sameSize=std::abs(last.glyphHeight-h)<=3||
+                    (wrapped&&block.text.count(' ')<3&&last.fontPixels>0&&block.fontPixels>0&&
+                        std::max(last.fontPixels,block.fontPixels)<=std::min(last.fontPixels,block.fontPixels)*1.2);
+                if(!sameSize||(image&&rowRuleBetween(*image,last.box,block.box)))continue;
+                const double distance=std::hypot(gap+2,indent);
+                if(distance<bestDistance){nearest=&entry;bestDistance=distance;}
+            }
+            // A marker outside the OCR box starts another item. Its own
+            // following lines can still continue from the new text box.
+            if(nearest&&!(image&&listMarkerBefore(*image,words,block.box,h))){
+                auto& paragraph=out[nearest->index];
+                paragraph.text+='\n'+block.text;
+                paragraph.box=paragraph.box.united(block.box);
+                nearest->lastLine=block;
+                ++nearest->lineCount;
+                nearest->sharedBand=parallel;
+            }else{
+                if(!listItem)paragraphs.append({out.size(),block,1,parallel});
+                out.append(block);
+            }
+        }
+    }
+    return image?mergeTableContinuations(*image,std::move(out)):out;
 }
 Block wordAt(const QList<Block>& words,QPointF point)
 {
@@ -1625,90 +1767,171 @@ QImage textImage(const QString& text,int width,bool dark)
     QPainter p(&image);p.translate(16,16);QAbstractTextDocumentLayout::PaintContext context;
     context.palette.setColor(QPalette::Text,dark?QColor("#F3F3F3"):QColor("#1B1B1B"));doc.documentLayout()->draw(&p,context);return image;
 }
+QRect screenshotTableCellBounds(const QImage& image,const Block& block)
+{
+    const auto bounds=block.box.toAlignedRect();
+    const auto [left,right]=tableColumnRules(image,bounds,block.glyphHeight);
+    if(left<0||right<0)return {};
+    const int width=right-left-1;
+    const int span=qCeil(width*.75);
+    const int reach=4*std::clamp(qRound(sourceFontPixels(block)),6,256);
+    const int top=rasterRule(image,QRect(left+1,bounds.top()-reach,width,reach),Qt::Horizontal,span,true);
+    const int bottom=rasterRule(image,QRect(left+1,bounds.bottom()+1,width,reach),Qt::Horizontal,span);
+    if(top<0||bottom<0)return {};
+    const QRect interior(QPoint(left+3,top+2),QPoint(right-3,bottom-2));
+    return interior.contains(bounds)?interior:QRect{};
+}
 QImage translatedImage(const QImage& source,const QList<Block>& blocks,const QStringList& segments,bool dark,
     QList<ws::capture::RedactLine>* selectable)
 {
     if(selectable)selectable->clear();
     QImage result=source.convertToFormat(QImage::Format_RGB32);QPainter p(&result);p.setRenderHint(QPainter::TextAntialiasing);
     for(int i=0;i<std::min(blocks.size(),segments.size());++i){
-        auto block=blocks[i];if(numeric(block.text)||(segments[i]==block.text&&!block.text.contains('\n'))){
+        const auto& block=blocks[i];
+        auto text=segments[i].trimmed();
+        auto keepSource=[&]{
             if(selectable){
                 ws::capture::RedactLine line;auto r=block.box;line.quad={r.topLeft(),r.topRight(),r.bottomRight(),r.bottomLeft()};line.text=block.text;
                 for(int j=0;j<line.text.size();++j)line.chars<<qMakePair(j,float((j+.5)/line.text.size()));
                 selectable->append(line);
             }
+        };
+        if(text.isEmpty()||numeric(block.text)||text==block.text||text==screenshotTranslationText(block.text)){
+            keepSource();
             continue;
         }
         QRect box=block.box.toAlignedRect().adjusted(-1,-1,1,2).intersected(result.rect());if(box.isEmpty())continue;
         double right=result.width(),bottom=result.height();
         for(int j=0;j<blocks.size();++j){
             if(i==j)continue;auto b=blocks[j].box;
-            if(b.top()<block.box.bottom()&&b.bottom()>block.box.top()&&b.left()>=block.box.right())right=std::min(right,b.left()-5);
-            if(b.left()<block.box.right()&&b.right()>block.box.left()&&b.top()>=block.box.bottom())bottom=std::min(bottom,b.top()-3);
+            if(b.top()<box.bottom()+2&&b.bottom()>box.top()&&b.left()>=block.box.right())right=std::min(right,b.left()-3);
+            if(b.left()<block.box.right()&&b.right()>block.box.left()&&b.top()>=block.box.bottom())bottom=std::min(bottom,b.top()-2);
         }
-        QRect cell(box.x(),box.y(),std::max(1,qRound(std::min(right-block.box.x(),block.box.width()+std::max(12.,block.box.height())))),
-            std::max(1,qRound(std::min(bottom-block.box.y(),std::max(26.,block.box.height()*2+6)))));
-        cell=cell.intersected(result.rect());
+        const int originalSize=std::clamp(qRound(sourceFontPixels(block)),6,256);
+        const int sourceRows=block.text.count('\n')+1;
+        const auto sourcePitch=sourceRows>1?(block.box.height()-block.glyphHeight)/(sourceRows-1):0.;
         QList<QRgb> samples;
         for(int x=box.left();x<=box.right();x+=std::max(1,box.width()/20)){
             samples<<source.pixel(x,box.top())<<source.pixel(x,box.bottom());
         }
         std::sort(samples.begin(),samples.end(),[](QRgb a,QRgb b){return qGray(a)<qGray(b);});QColor background(samples[samples.size()/2]);
-        // A short source label can become a wider translation. Use adjacent
-        // empty space before wrapping, stopping at borders, icons and text.
-        if(!block.text.contains('\n')){
-            const double fontSize=sourceFontPixels(block);
-            const int scanEnd=std::min(result.width(),qRound(std::min(right,block.box.right()+fontSize*8)));
-            int safeRight=box.right()+1;
-            for(int x=safeRight;x<scanEnd;++x){
-                int occupied=0;
-                for(int y=box.top();y<=box.bottom();++y){
-                    const auto pixel=source.pixelColor(x,y);
-                    const auto difference=std::max({std::abs(pixel.red()-background.red()),std::abs(pixel.green()-background.green()),std::abs(pixel.blue()-background.blue())});
-                    if(difference>38)++occupied;
-                }
-                if(occupied>=2)break;
-                safeRight=x+1;
-            }
-            // Never extend the paint area through a nearby graphical element.
-            cell.setRight(std::max(box.right(),safeRight-3));
+        auto occupied=[&](int x,int y){
+            const auto pixel=source.pixel(x,y);
+            return std::max({std::abs(qRed(pixel)-background.red()),std::abs(qGreen(pixel)-background.green()),
+                std::abs(qBlue(pixel)-background.blue())})>32;
+        };
+        // Check pixels as well as OCR boxes. Grid lines and icons often have no OCR box.
+        const int scanRight=std::min(result.width(),qFloor(std::min(right,block.box.right()+originalSize*(sourceRows>1?3:8))));
+        int safeRight=box.right()+1;
+        for(int x=safeRight;x<scanRight;++x){
+            int count=0;
+            for(int y=box.top();y<=box.bottom()&&count<2;++y)count+=occupied(x,y);
+            if(count>=2)break;
+            safeRight=x+1;
         }
-        p.fillRect(box,background);p.setPen(qGray(background.rgb())>140?QColor("#1B1B1B"):QColor("#F5F5F5"));
+        const int scanBottom=std::min(result.height(),qFloor(std::min(bottom,box.bottom()+1+originalSize*.55)));
+        int safeBottom=box.bottom()+1;
+        for(int y=safeBottom;y<scanBottom;++y){
+            int count=0;
+            for(int x=box.left();x<std::max(box.right()+1,safeRight-2)&&count<2;++x)count+=occupied(x,y);
+            if(count>=2)break;
+            safeBottom=y+1;
+        }
+        QRect cell=box;
+        cell.setRight(std::max(box.right(),safeRight-3));
+        cell.setBottom(std::max(box.bottom(),safeBottom-2));
+        const auto tableBounds=screenshotTableCellBounds(source,block);
+        const bool tableCell=!tableBounds.isEmpty();
+        Qt::Alignment alignment=Qt::AlignLeft;
+        qreal textLeft=block.box.left(),textRight=cell.right()+1;
+        if(tableCell){
+            cell=tableBounds;
+            box=box.intersected(cell);
+            const qreal leftInset=block.box.left()-cell.left();
+            const qreal rightInset=cell.right()+1-block.box.right();
+            // Match the source alignment so translated labels line up with
+            // cells whose shortcuts, numbers or units stay in the original.
+            if(std::abs(leftInset-rightInset)<=originalSize*.45)alignment=Qt::AlignHCenter;
+            else if(rightInset<leftInset)alignment=Qt::AlignRight;
+            const qreal padding=std::clamp(std::min(leftInset,rightInset),0.,originalSize*.45);
+            textLeft=cell.left()+padding;
+            textRight=cell.right()+1-padding;
+        }
+        const qreal lineWidth=textRight-textLeft;
         QFont font("Microsoft YaHei UI");
-        const int originalSize=std::clamp(qRound(sourceFontPixels(block)),6,256);
-        const int minimumSize=std::min(originalSize,12);
+        const bool label=sourceRows==1&&block.text.size()<=80&&text.size()<=80&&!text.contains('\n');
+        const int minimumSize=std::min(originalSize,std::max(12,qRound(originalSize*(label?.67:.8))));
         // Draw and select from the very same glyph layout; never OCR the
         // translated picture again (that loses punctuation and small letters).
-        QTextLayout layout;QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-        if(!block.text.contains('\n')&&segments[i].size()<=80){
-            QFont trial(font);trial.setPixelSize(minimumSize);
-            if(QFontMetricsF(trial).horizontalAdvance(segments[i])<=cell.width())option.setWrapMode(QTextOption::NoWrap);
-        }
-        layout.setTextOption(option);layout.setText(segments[i]);QPointF origin;
-        for(int size=originalSize;size>=minimumSize;--size){
+        QTextLayout layout;QPointF origin;
+        auto arrange=[&](int size,QTextOption::WrapMode wrap){
+            QTextOption option;option.setWrapMode(wrap);
+            if(tableCell)option.setAlignment(alignment|Qt::AlignAbsolute);
+            layout.setTextOption(option);
+            layout.setText(text);
             font.setPixelSize(size);layout.clearLayout();layout.setFont(font);
             const QFontMetricsF metrics(font);
-            // OCR rectangles enclose visible ink, not the font's ascent/leading.
-            // Align that ink with the original instead of adding another top gap.
-            const auto ink=metrics.tightBoundingRect(segments[i].section('\n',0,0));
-            origin={block.box.left(),block.box.top()-metrics.ascent()-ink.top()};
-            layout.beginLayout();qreal y=0,width=0;
+            const qreal pitch=sourcePitch>0?std::clamp(sourcePitch,size*1.05,size*1.6):size*1.2;
+            layout.beginLayout();qreal y=0;
             while(true){
                 auto line=layout.createLine();if(!line.isValid())break;
-                line.setLineWidth(std::max(1.,cell.right()+1-origin.x()));line.setPosition(QPointF(0,y));
-                y+=line.height();width=std::max(width,line.naturalTextWidth());
+                line.setLineWidth(std::max(1.,lineWidth));line.setPosition(QPointF(0,y));
+                y+=pitch;
             }
             layout.endLayout();
-            if(origin.y()+y-metrics.descent()<=cell.bottom()+1&&width<=cell.width())break;
+            if(!layout.lineCount())return 0;
+            auto inkRect=[&](const QTextLine& line){
+                return metrics.tightBoundingRect(text.mid(line.textStart(),line.textLength()));
+            };
+            const auto first=layout.lineAt(0);
+            const auto ink=inkRect(first);
+            const auto inset=sourceRows==1&&layout.lineCount()==1?std::max(0.,(block.box.height()-ink.height())/2):0.;
+            const auto& last=layout.lineAt(layout.lineCount()-1);
+            const auto inkHeight=last.y()+last.ascent()+inkRect(last).bottom()-first.ascent()-ink.top();
+            const qreal textTop=tableCell?cell.top()+std::max(0.,(cell.height()-inkHeight)/2):block.box.top()+inset;
+            origin={textLeft,textTop-first.ascent()-ink.top()};
+            for(int j=0;j<layout.lineCount();++j){
+                const auto line=layout.lineAt(j);
+                if(line.naturalTextWidth()>lineWidth+.01||origin.y()+line.y()+line.ascent()+inkRect(line).bottom()>cell.bottom()+1)return j;
+            }
+            return layout.lineCount();
+        };
+        text.replace('\n',QChar::LineSeparator);
+        bool fits=false;
+        if(label)for(int size=originalSize;size>=minimumSize&&!fits;--size)
+            fits=arrange(size,QTextOption::NoWrap)==layout.lineCount()&&layout.lineCount()>0;
+        int visible=0;
+        for(int size=originalSize;size>=minimumSize&&!fits;--size){
+            visible=arrange(size,QTextOption::WrapAtWordBoundaryOrAnywhere);
+            fits=visible==layout.lineCount()&&visible>0;
         }
+        if(!fits&&visible>0){
+            const int tail=layout.lineAt(visible-1).textStart();
+            text=text.left(tail)+QFontMetricsF(font).elidedText(text.mid(tail).replace(QChar::LineSeparator,' '),Qt::ElideRight,lineWidth);
+            fits=arrange(minimumSize,QTextOption::WrapAtWordBoundaryOrAnywhere)==layout.lineCount()&&layout.lineCount()>0;
+        }
+        if(!fits){
+            keepSource();
+            continue;
+        }
+        const auto tone=inkTone(source,box.intersected(QRect(box.topLeft(),QSize(box.width(),qCeil(originalSize*1.5)))));
+        const auto contrast=std::abs(qGray(tone.foreground.rgb())-qGray(background.rgb()));
+        const auto foreground=tone.valid&&contrast>=65?tone.foreground:
+            qGray(background.rgb())>140?QColor("#1B1B1B"):QColor("#F5F5F5");
+        p.fillRect(box,background);p.setPen(foreground);
         p.save();p.setClipRect(cell);
         for(int j=0;j<layout.lineCount();++j)
             p.fillRect(layout.lineAt(j).naturalTextRect().translated(origin).intersected(cell),background);
         layout.draw(&p,origin);
+        const QFontMetricsF metrics(font);
         if(selectable)for(int j=0;j<layout.lineCount();++j){
-            auto line=layout.lineAt(j);QRectF rect=line.naturalTextRect().translated(origin);rect=rect.intersected(cell);
+            auto line=layout.lineAt(j);
+            auto visibleText=text.mid(line.textStart(),line.textLength());
+            auto ink=metrics.tightBoundingRect(visibleText);
+            QRectF rect(origin.x()+line.naturalTextRect().x(),origin.y()+line.y()+line.ascent()+ink.top(),line.naturalTextWidth(),ink.height());
+            rect=rect.intersected(cell);
             if(rect.isEmpty())continue;
-            ws::capture::RedactLine pick;pick.text=segments[i].mid(line.textStart(),line.textLength());
+            ws::capture::RedactLine pick;pick.text=visibleText.replace(QChar::LineSeparator,'\n');
             pick.quad={rect.topLeft(),rect.topRight(),rect.bottomRight(),rect.bottomLeft()};
             QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme,pick.text);int begin=0;
             for(int end=graphemes.toNextBoundary();end>=0;end=graphemes.toNextBoundary()){
