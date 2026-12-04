@@ -69,6 +69,11 @@ jobs:
           if ($LASTEXITCODE) { throw '原生界面验证失败' }
           python -X utf8 -B native/test_native.py --build "$env:RUNNER_TEMP\native-build" --runtime "$pwd\.test-output\selection-release\runtime" --selection-hover --output .test-output/hover-release
           if ($LASTEXITCODE) { throw '悬停翻译验证失败' }
+      - name: 验证长文分批滚动与富文本显示
+        shell: pwsh
+        run: |
+          python -X utf8 -B native/test_native.py --build "$env:RUNNER_TEMP\native-build" --runtime "$pwd\.test-output\selection-release\runtime" --word-popup --scale 1.5 --output .test-output/word-popup-release
+          if ($LASTEXITCODE) { throw '分批及流式滚动、富文本显示验证失败' }
       - name: 验证全部语言下载、英文 OCR 和语言设置
         shell: pwsh
         run: |
@@ -107,6 +112,7 @@ jobs:
             .test-output/core-release/
             .test-output/ui-release/
             .test-output/hover-release/
+            .test-output/word-popup-release/
             .test-output/passive-release/
             .test-output/firefox-passive-release/
             .test-output/ocr-release/

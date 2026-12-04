@@ -694,7 +694,12 @@ void Services::usage(const QString& text)
 }
 QJsonObject Translation::json(const QStringList& parts) const
 {
-    return {{"source",parts.join('\n')},{"translated",segments.join('\n')},{"segments",array(segments)},
+    // Pending segments retain their indexes for alignment, but must not become
+    // blank paragraphs in the reading view. Filling those placeholders would
+    // otherwise replace the end of every partial document instead of append.
+    auto visible=segments;
+    while(!visible.isEmpty()&&visible.last().isEmpty())visible.removeLast();
+    return {{"source",parts.join('\n')},{"translated",visible.join('\n')},{"segments",array(segments)},
         {"sourceLanguage",source},{"targetLanguage",target},{"provider",provider},{"preferredProvider",preferred},{"fallback",fallback},{"channelId",channelId},{"channelName",channelName},{"model",model},{"preview",preview}};
 }
 QJsonObject Services::lookupWords(const QJsonObject& settings,const QString& text,Cancel cancel,std::function<void(QJsonObject)> progress)

@@ -14,6 +14,10 @@
 #include <QFocusEvent>
 #include <QInputMethodEvent>
 #include <QFontMetricsF>
+#include <QQuickTextDocument>
+#include <QTextDocument>
+#include <QTextBlock>
+#include <QAbstractTextDocumentLayout>
 #include <QQmlProperty>
 #include <QTimer>
 #include <QThread>
@@ -145,6 +149,35 @@ void dragQueue(QQuickWindow* window,QQuickItem* item,int distance)
     PostMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,point(0));pump(10);
     for(int i=1;i<=8;++i){PostMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,point(distance*i/8));pump(10);}
     PostMessageW(hwnd,WM_LBUTTONUP,0,point(distance));pump(30);
+}
+void dragScrollbar(QQuickWindow* window,QQuickItem* bar,std::function<void(int)> afterMove={})
+{
+    check(Probe::privateDesktop()&&bar&&bar->isVisible(),"scrollbar drag requires private visible test item");
+    const auto start=bar->mapToScene(QPointF(bar->width()/2,12));
+    const auto distance=bar->height()-42;
+    auto hwnd=HWND(window->winId());
+    auto point=[&](double fraction){auto p=(start+QPointF(0,distance*fraction))*window->devicePixelRatio();return MAKELPARAM(qRound(p.x()),qRound(p.y()));};
+    PostMessageW(hwnd,WM_MOUSEMOVE,0,point(0));pump(10);
+    PostMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,point(0));pump(10);
+    for(int i=1;i<=12;++i){PostMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,point(i/12.));pump(15);if(afterMove)afterMove(i);}
+    PostMessageW(hwnd,WM_LBUTTONUP,0,point(1));pump(300);
+}
+void checkPaintedTextBlock(QQuickWindow* window,QQuickItem* item,int blockNumber=0)
+{
+    auto quickDocument=item->property("textDocument").value<QQuickTextDocument*>();
+    check(quickDocument,"translation has a text document");
+    auto document=quickDocument->textDocument();
+    const auto block=document->findBlockByNumber(blockNumber);
+    check(block.isValid()&&!block.text().isEmpty(),"visible text block exists");
+    const auto box=item->mapRectToScene(document->documentLayout()->blockBoundingRect(block));
+    const auto scale=window->devicePixelRatio();const auto image=window->grabWindow();
+    const auto pixels=QRectF(box.topLeft()*scale,box.size()*scale).toAlignedRect().intersected(image.rect());
+    const auto ink=item->property("color").value<QColor>();int count=0;
+    for(int y=pixels.top();y<=pixels.bottom();++y)for(int x=pixels.left();x<=pixels.right();++x){
+        const auto color=image.pixelColor(x,y);
+        if(std::abs(color.red()-ink.red())+std::abs(color.green()-ink.green())+std::abs(color.blue()-ink.blue())<90)++count;
+    }
+    check(count>20,"translation block actually paints text after document replacement");
 }
 void editableSource(QQuickWindow* window,const QString& source)
 {
@@ -731,6 +764,125 @@ void Probe::run(App& app,const QJsonObject& params)
             check(sourceScroll->height()<=180&&translationScroll->height()>sourceScroll->height(),"translation retains more space than expanded source");
             word->grabWindow().save(out+"/word-expanded.png");click(word,toggle);pump(180);
             check(!word->property("sourceExpanded").toBool()&&sourceScroll->property("contentY").toDouble()==0,"fixed collapse button folds and resets source scrolling");
+            {
+                const auto huge=QStringLiteral("长文本滚动检查。拖动滚动条后，位置应当停留在当前位置，继续接收译文也不应回到顶部。\n").repeated(2200);
+                app.m_wordBackend.update({{"translatedText",huge}});pump(300);
+                auto bar=word->findChild<QQuickItem*>("word-scrollbar");
+                dragScrollbar(word,bar);
+                const auto dragged=translationScroll->property("contentY").toDouble();
+                check(dragged>translationScroll->property("contentHeight").toDouble()*.7,"actual scrollbar drag reaches lower part of huge translation");
+                app.m_wordBackend.update({{"status","布局变动不应影响阅读位置"}});pump(160);
+                check(std::abs(translationScroll->property("contentY").toDouble()-dragged)<3,"status relayout does not reset dragged scroll position");
+                app.m_wordBackend.update({{"translatedText",huge+QStringLiteral("追加的新段落。\n").repeated(50)},{"status",""}});pump(160);
+                check(std::abs(translationScroll->property("contentY").toDouble()-dragged)<3,"streamed append preserves reading position");
+                report["longTranslationDragStable"]=true;
+                const QString markdown="# 标题\n\n**重点内容** 与 `inline code`\n\n- 第一项\n- 第二项\n\n> 引用内容\n\n| 名称 | 数值 |\n| --- | --- |\n| 速度 | 120 |\n\n```cpp\nint answer = 42;\n```\n";
+                app.m_wordBackend.update({{"translatedText",markdown}});pump(250);
+                check(meaning->property("rich").toBool(),"formatted translation uses rich presentation");
+                check(meaning->property("plainText").toString().contains("重点内容 与 inline code"),"rendered selection uses plain visible text");
+                auto quickDocument=meaning->property("textDocument").value<QQuickTextDocument*>();
+                check(quickDocument&&quickDocument->textDocument()->firstBlock().blockFormat().headingLevel()==1,"heading renders in actual TextEdit document");
+                checkPaintedTextBlock(word,meaning);checkPaintedTextBlock(word,meaning,2);
+                QMetaObject::invokeMethod(meaning,"selectAll");
+                check(meaning->property("selectedText").toString().contains("int answer = 42;")&&!meaning->property("selectedText").toString().contains("**"),"rich text can be selected without Markdown markers");
+                for(auto theme:{"light","dark"}){
+                    app.appearance({{"theme",theme}});QMetaObject::invokeMethod(meaning,"deselect");pump(80);
+                    checkPaintedTextBlock(word,meaning);
+                    word->grabWindow().save(out+"/word-rich-"+theme+".png");
+                }
+                app.appearance({{"theme","light"}});
+                app.m_wordBackend.update({{"translatedText",markdown.repeated(100)}});pump(180);
+                dragScrollbar(word,bar);
+                const auto richDragged=translationScroll->property("contentY").toDouble();
+                check(richDragged>translationScroll->property("contentHeight").toDouble()*.7,"long rich translation can be dragged to its tail");
+                app.m_wordBackend.update({{"translatedText",markdown.repeated(101)}});pump(160);
+                check(std::abs(translationScroll->property("contentY").toDouble()-richDragged)<3,"rich append preserves reading position");
+                QMetaObject::invokeMethod(word,"resetReading");
+                app.m_wordBackend.update({{"translatedText",translation}});pump(180);
+                check(!meaning->property("rich").toBool(),"new plain translation restores plain rendering");
+                checkPaintedTextBlock(word,meaning);
+                for(const auto file:{QStringLiteral("Text.qml"),QStringLiteral("Panel.qml")}){
+                    Backend richBackend;richBackend.update({{"translatedText",huge},{"chinese",true},{"panelPage","translate"},{"sourceText","Source text"}});
+                    auto richView=app.view("qrc:/ui/qml/"+file,&richBackend);richView.window->show();pump(120);
+                    auto field=richView.window->findChild<QQuickItem*>(file=="Text.qml"?"text-content":"panel-translation");
+                    check(field&&field->isVisible(),"full translation view exists");
+                    auto flick=field->parentItem()->parentItem();
+                    flick->setProperty("contentY",flick->property("contentHeight").toDouble()*.7);pump(50);
+                    richBackend.update({{"translatedText",markdown}});pump(180);
+                    flick->setProperty("contentY",0);pump(50);
+                    check(field->property("rich").toBool(),"full translation and panel both render Markdown");
+                    checkPaintedTextBlock(richView.window,field);
+                    richView.window->grabWindow().save(out+"/"+file+"-rich.png");richView.window->hide();
+                }
+                report["richTranslationRendering"]=true;
+            }
+            {
+                const auto area=word->property("availableArea");
+                word->setProperty("availableArea",QRect(0,0,1280,450));QMetaObject::invokeMethod(word,"resetInteraction");
+                const auto initial=QStringLiteral("分批返回时应当保持阅读位置。\n").repeated(20);
+                app.m_wordBackend.update({{"loading",true},{"translatedText",initial}});pump(150);
+                check(word->width()<word->property("widthLimit").toInt(),"reading fixture can still grow horizontally before scrolling");
+                const auto geometry=word->geometry();double previousY=0,previousStep=0;
+                dragScrollbar(word,word->findChild<QQuickItem*>("word-scrollbar"),[&](int step){
+                    const auto y=translationScroll->property("contentY").toDouble();
+                    if(step==4){
+                        previousStep=y-previousY;
+                        app.m_wordBackend.update({{"translatedText",initial+initial.repeated(12)}});pump(60);
+                        check(std::abs(translationScroll->property("contentY").toDouble()-y)<3,"incoming text cannot move a held scrollbar");
+                    }
+                    if(step==5)check(std::abs((y-previousY)-previousStep)<std::max(8.,previousStep*.08),"held scrollbar keeps its original drag scale as text grows");
+                    check(word->geometry()==geometry,"reading locks popup geometry before its maximum size");
+                    previousY=y;
+                });
+                const auto y=translationScroll->property("contentY").toDouble();auto revised=initial+initial.repeated(12);revised.replace("返回","到达");
+                app.m_wordBackend.update({{"translatedText",revised}});pump(80);
+                check(std::abs(translationScroll->property("contentY").toDouble()-y)<3,"same-request text revision preserves reading position");
+                translationScroll->setProperty("contentY",50.);
+                QMetaObject::invokeMethod(translationScroll,"flick",Q_ARG(qreal,0.),Q_ARG(qreal,-600.));pump(30);
+                check(translationScroll->property("flicking").toBool(),"reading fixture starts kinetic scrolling");
+                const auto kineticY=translationScroll->property("contentY").toDouble();
+                app.m_wordBackend.update({{"translatedText",revised+"尾部新增内容。"}});pump(40);
+                check(translationScroll->property("flicking").toBool()&&translationScroll->property("contentY").toDouble()>kineticY,
+                    "streaming append does not stop wheel or touch momentum");
+                QMetaObject::invokeMethod(translationScroll,"cancelFlick");
+                app.m_wordBackend.update({{"loading",false}});pump(180);
+                check(word->geometry()==geometry&&meaning->opacity()==1,"finishing a partial document does not resize or fade it");
+                word->setProperty("availableArea",area);QMetaObject::invokeMethod(word,"resetInteraction");
+                report["streamingDragScaleStable"]=true;
+            }
+            for(const auto provider:{QStringLiteral("zvo"),QStringLiteral("ai")}){
+                const auto oldProfile=app.m_services->profile(provider),oldSettings=app.m_settings;
+                auto delayed=oldProfile;delayed["endpoint"]=params.value("probeDictionaryEndpoint").toString()+(provider=="ai"?"/ai-stream":"/zvo-progressive-reading");
+                if(provider=="ai"){delayed["apiKey"]="fixture-key";delayed["model"]="long";}
+                app.m_services->save({{provider,delayed}});app.m_settings["provider"]=provider;app.m_settings["fallbackEnabled"]=false;
+                QString document;
+                for(int i=0;i<80;++i)document+=QString("Reading paragraph %1: preserve the viewport during translation. ").arg(i);
+                app.translateWord(document);
+                check(until([&]{return !app.m_wordBackend.values["translatedText"].toString().isEmpty()&&translationScroll->property("contentHeight").toDouble()>translationScroll->height()+160;},10000),"real partial translation becomes scrollable");pump(50);
+                check(app.m_wordBackend.values["loading"].toBool(),"reading starts before the service finishes");
+                dragScrollbar(word,word->findChild<QQuickItem*>("word-scrollbar"));
+                const auto readingY=translationScroll->property("contentY").toDouble();
+                check(readingY>100,"reading real partial translation below the top");
+                QMetaObject::invokeMethod(meaning,"select",Q_ARG(int,12),Q_ARG(int,24));
+                const auto selection=meaning->property("selectedText").toString();
+                const auto readingGeometry=word->geometry();double lowestY=readingY;
+                QJsonArray samples;QString lastText;int updates=0;bool geometryStable=true;
+                check(until([&]{
+                    const auto value=app.m_wordBackend.values["translatedText"].toString();
+                    const auto y=translationScroll->property("contentY").toDouble();lowestY=std::min(lowestY,y);
+                    geometryStable=geometryStable&&word->geometry()==readingGeometry;
+                    if(value!=lastText){++updates;lastText=value;samples.append(QJsonObject{{"length",value.size()},{"y",y},{"width",word->width()},{"height",word->height()}});}
+                    return !app.m_wordBackend.values["loading"].toBool();
+                },12000),"real service finishes while reading");pump(80);
+                atomicJson(out+"/progressive-reading-"+provider+".json",{{"initialY",readingY},{"lowestY",lowestY},{"samples",samples}});
+                check(updates>=3,"several actual service batches arrived while reading");
+                check(lowestY>=readingY-3,"real batch progress never returns the reader to the top");
+                check(geometryStable,"popup geometry stays fixed while reading partial results");
+                check(meaning->property("selectedText").toString()==selection&&!selection.isEmpty(),"streaming append retains the reader's text selection");
+                check(app.m_wordBackend.values["translatedText"].toString().contains("Reading paragraph 79:"),"real batch translation retains the document tail");
+                app.m_services->save({{provider,oldProfile}});app.m_settings=oldSettings;
+                report["progressiveTranslationReadingStable"]=true;
+            }
             click(word,preview);typeDraft(word,"Settings");pump(180);
             check(!toggle->isVisible()&&source->hasActiveFocus(),"shortened source keeps editing without a collapse control");
             key(word,Qt::Key_Return);
@@ -775,6 +927,18 @@ void Probe::run(App& app,const QJsonObject& params)
             QMetaObject::invokeMethod(source,"select",Q_ARG(int,1),Q_ARG(int,5));pump(40);
             check(meaning->property("selectedText").toString().isEmpty(),"untranslated edit cannot highlight a stale counterpart");
             app.editWord(false);app.m_wordBackend.update({{"providerSwitchError",false}});
+            {
+                const QString rich="**设置。**\n\n*历史。*";
+                app.m_wordBackend.update({{"sourceText","Settings. History."},{"alignmentSource","Settings. History."},{"translatedText",rich},
+                    {"alignmentRows",QVariantList{QVariantMap{{"sourceStart",0},{"sourceEnd",9},{"targetStart",0},{"targetEnd",7}},
+                        QVariantMap{{"sourceStart",10},{"sourceEnd",18},{"targetStart",9},{"targetEnd",14}}}}});pump(180);
+                QMetaObject::invokeMethod(word,"focusEditor");pump(180);source->forceActiveFocus();
+                QMetaObject::invokeMethod(source,"select",Q_ARG(int,1),Q_ARG(int,5));pump(40);
+                check(meaning->property("selectedText").toString()=="设置。","source selection maps past Markdown emphasis markers");
+                meaning->forceActiveFocus();QMetaObject::invokeMethod(meaning,"select",Q_ARG(int,4),Q_ARG(int,7));pump(40);
+                check(source->property("selectedText").toString()=="History.","rich translation selection highlights matching original");
+                report["richTranslationAlignment"]=true;
+            }
             app.m_iconPressed=true;app.selectionGesture(POINT{-30000,-30000},GetTickCount(),RI_MOUSE_WHEEL);
             check(app.m_iconPressed,"wheel scrolling preserves an active cross-page selection gesture");app.m_iconPressed=false;
             auto region=CreateRectRgn(0,0,0,0);auto kind=GetWindowRgn(HWND(word->winId()),region);

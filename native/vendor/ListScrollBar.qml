@@ -7,11 +7,14 @@ Item {
     id: bar
 
     required property Flickable flickable
+    signal interactionStarted()
 
     readonly property bool expanded: area.containsMouse || area.pressed || collapseDelay.running
     readonly property real minY: flickable.originY - flickable.topMargin
     readonly property real maxY: flickable.originY + flickable.contentHeight + flickable.bottomMargin - flickable.height
-    readonly property real position: maxY > minY ? Math.max(0, Math.min(1, (flickable.contentY - minY) / (maxY - minY))) : 0
+    readonly property real shownMinY: area.grab >= 0 ? area.dragMinY : minY
+    readonly property real shownMaxY: area.grab >= 0 ? area.dragMaxY : maxY
+    readonly property real position: shownMaxY > shownMinY ? Math.max(0, Math.min(1, (flickable.contentY - shownMinY) / (shownMaxY - shownMinY))) : 0
 
     // A size in logical pixels as whole device pixels (3 is 4.5 at 150 %).
     function pixels(v) { return Math.max(1, Math.round(v * Screen.devicePixelRatio)) / Screen.devicePixelRatio }
@@ -53,7 +56,7 @@ Item {
         id: thumb
         anchors.right: track.right
         width: track.width
-        height: Math.max(24, track.height * bar.flickable.height / Math.max(1, bar.maxY - bar.minY + bar.flickable.height))
+        height: Math.max(24, track.height * bar.flickable.height / Math.max(1, bar.shownMaxY - bar.shownMinY + bar.flickable.height))
         y: track.y + bar.position * (track.height - height)
         radius: width / 2
         color: area.pressed ? Theme.text : area.overThumb ? Qt.lighter(Theme.subtext, 1.15) : bar.expanded ? Theme.subtext : Theme.faint
@@ -66,6 +69,9 @@ Item {
         id: area
 
         property real grab: -1 // where in the thumb the drag started; -1 = not dragging
+        property real dragMinY: 0
+        property real dragMaxY: 0
+        property real dragTravel: 0
         readonly property bool overThumb: containsMouse && mouseY >= thumb.y && mouseY <= thumb.y + thumb.height
 
         anchors.fill: parent
@@ -74,19 +80,27 @@ Item {
 
         onContainsMouseChanged: if (!containsMouse && !pressed) collapseDelay.restart()
         onPressed: (mouse) => {
-            if (mouse.y >= thumb.y && mouse.y <= thumb.y + thumb.height)
+            bar.interactionStarted()
+            if (mouse.y >= thumb.y && mouse.y <= thumb.y + thumb.height) {
+                dragMinY = bar.minY; dragMaxY = bar.maxY; dragTravel = track.height - thumb.height
                 grab = mouse.y - thumb.y
-            else
+            } else
                 bar.page(mouse.y < thumb.y ? -1 : 1)
         }
         onPositionChanged: (mouse) => {
-            if (pressed && grab >= 0 && track.height > thumb.height)
-                bar.scrollTo((mouse.y - grab - track.y) / (track.height - thumb.height))
+            if (pressed && grab >= 0 && dragTravel > 0) {
+                // Incoming text must not change the pixel-to-document mapping
+                // under a held pointer. Recalculate the range on the next drag.
+                var fraction = Math.max(0, Math.min(1, (mouse.y - grab - track.y) / dragTravel))
+                bar.flickable.cancelFlick()
+                bar.flickable.contentY = Math.max(bar.minY, Math.min(bar.maxY, dragMinY + fraction * (dragMaxY - dragMinY)))
+            }
         }
         onReleased: {
             grab = -1
             if (!containsMouse)
                 collapseDelay.restart()
         }
+        onCanceled: grab = -1
     }
 }

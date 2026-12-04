@@ -7,6 +7,7 @@
 #include "Ocr.h"
 #include "History.h"
 #include "Speech.h"
+#include "TextTools.h"
 #include <QQmlEngine>
 #include <QQmlPropertyMap>
 #include <QQuickWindow>
@@ -32,6 +33,10 @@ public:
         if(!modified.isEmpty()){m_state.insert(modified);emit changed();}
     }
     Q_INVOKABLE void action(const QString& name,const QVariant& value){emit invoked(name,value);}
+    Q_INVOKABLE QVariantMap formatTranslation(const QString& text){return formattedTranslation(text).toVariantMap();}
+    // The host is pinned to Qt 6.12. Its TextEdit document replacement can
+    // retain nodes from the old viewport; this slot clears that paint cache.
+    Q_INVOKABLE void refreshTranslation(QObject* item){if(item)QMetaObject::invokeMethod(item,"q_invalidate");}
     QVariantMap values;
 signals:
     void changed();

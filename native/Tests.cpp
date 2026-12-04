@@ -670,6 +670,23 @@ int main(int argc,char** argv)
             check(st::joinPdfLines("```\na = 1;\nb = 2;\n```\n\nx\ty")=="```\na = 1;\nb = 2;\n```\n\nx\ty","code and tables preserved");
             check(st::joinPdfLines("中文断\n行")=="中文断行","Chinese PDF spacing");
             auto pref=st::prepareText("ja: Hello\nworld","zh",true);check(pref.prefixed&&pref.target=="ja"&&pref.text=="Hello world","per-request target prefix");
+            {
+                st::Translation pending;pending.segments={"First translated paragraph.","",""};
+                auto snapshot=pending.json({"First","Second","Third"});
+                check(snapshot["translated"].toString()=="First translated paragraph."&&snapshot["segments"].toArray().size()==3,
+                    "progress omits pending blank paragraphs without losing segment indexes");
+                pending.segments[1]="Second translated paragraph.\n";
+                check(pending.json({})["translated"].toString()=="First translated paragraph.\nSecond translated paragraph.\n",
+                    "progress preserves intentional newlines within completed segments");
+                const QString plain="A plain line.\nAnother line with <example> and a < b.";
+                const auto unchanged=st::formattedTranslation(plain);
+                check(!unchanged["rich"].toBool()&&unchanged["text"].toString()==plain,"plain translation retains literal text and line breaks");
+                const auto formatted=st::formattedTranslation("# Heading\n\n**Bold** and `code`\n\n- First\n- Second\n\n| Name | Value |\n| --- | --- |\n| A | B |\n\n```cpp\nint answer = 42;\n```\n\n![alternative](https://example.invalid/image.png)\n\n<img src=\"file:///private.png\">");
+                const auto html=formatted["text"].toString(),visible=formatted["plain"].toString();
+                check(formatted["rich"].toBool()&&html.contains("<h1")&&html.contains("<table")&&html.contains("<ul"),"Qt Markdown renders headings lists and tables");
+                check(visible.contains("Bold and code")&&visible.contains("int answer = 42;")&&visible.contains("alternative"),"rendered text retains inline code and image alternative text");
+                check(!html.contains("<img",Qt::CaseInsensitive)&&visible.contains("<img src="),"Markdown cannot load external images and literal HTML stays visible");
+            }
             check(!st::prepareText("https://example.com","zh",false).prefixed&&!st::prepareText("en: text","zh",false,false).prefixed,"URLs and disabled prefix unchanged");
             check(st::splitIdentifier("getHTTPResponse_userID")=="get HTTP Response user ID","acronym-aware identifier splitting");
             auto names=st::namingVariants("userAccountBalance");check(names.size()==5&&names[2].toObject()["value"]=="user_account_balance"&&names[3].toObject()["value"]=="USER_ACCOUNT_BALANCE","naming variants");

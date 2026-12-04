@@ -143,6 +143,9 @@ class Server(http.server.BaseHTTPRequestHandler):
             self.send_response(200);self.end_headers();self.wfile.write(json.dumps(result).encode());return
         if path in ("/zvo-speed","/google-speed"):
             time.sleep(.16)
+        if path == "/zvo-progressive-reading":
+            first = json.loads(body["text"][0])[0]
+            time.sleep(.05 if first.startswith("Reading paragraph 0:") else .8)
         if path == "/mymemory-wave":
             time.sleep(1.1)
         if path == "/google-client" and query.get("client") != ["gtx"]:
@@ -229,6 +232,8 @@ class Server(http.server.BaseHTTPRequestHandler):
             result = [[[translate(query["q"][0]), query["q"][0]]]]
         elif path.startswith("/zvo"):
             result = {"result": 1, "text": [translate(t) for t in json.loads(body["text"][0])]}
+            if path == "/zvo-progressive-reading":
+                result["text"] = [t + "\n" + "这段文字用于检查分批翻译时的阅读位置。" * 4 for t in result["text"]]
         elif path.startswith("/microsoft"):
             assert self.headers.get("Ocp-Apim-Subscription-Key") == "fixture-key"
             result = [{"translations": [{"text": translate(t["Text"])}]} for t in body]

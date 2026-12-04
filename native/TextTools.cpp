@@ -2,7 +2,37 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QRegularExpression>
+#include <QTextDocument>
+#include <QTextCursor>
+#include <QTextBlock>
+#include <QTextImageFormat>
 namespace st {
+QJsonObject formattedTranslation(const QString& text)
+{
+    static const QRegularExpression markdown(
+        R"((?:^|\n)\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s|`{3}|~{3}|\|)|\*\*\S|__\S|`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)|(?:^|\s)\*[^*\n]+\*)");
+    if(!markdown.match(text).hasMatch())return {{"rich",false},{"text",text},{"plain",text}};
+    // Parse with Qt's Markdown engine. Images become alt text so displaying
+    // a translation cannot fetch URLs or local files from its content.
+    class Document : public QTextDocument {
+        QVariant loadResource(int,const QUrl&) override { return {}; }
+    } document;
+    document.setMarkdown(text,QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub)|QTextDocument::MarkdownNoHTML);
+    QList<QPair<int,QTextImageFormat>> images;
+    for(auto block=document.begin();block.isValid();block=block.next())for(auto it=block.begin();!it.atEnd();++it){
+        const auto fragment=it.fragment();
+        if(fragment.charFormat().isImageFormat())images.append({fragment.position(),fragment.charFormat().toImageFormat()});
+    }
+    for(auto it=images.crbegin();it!=images.crend();++it){
+        QTextCursor cursor(&document);cursor.setPosition(it->first);cursor.movePosition(QTextCursor::NextCharacter,QTextCursor::KeepAnchor);
+        cursor.insertText(it->second.property(QTextFormat::ImageAltText).toString(),QTextCharFormat{});
+    }
+    auto html=document.toHtml();
+    // Inherit the view's body font and theme instead of QTextDocument's
+    // platform default. Inline emphasis and monospace code remain intact.
+    html.replace(QRegularExpression(R"(<body[^>]*>)"),"<body>");
+    return {{"rich",true},{"text",html},{"plain",document.toPlainText()}};
+}
 QString joinPdfLines(QString text)
 {
     text.replace("\r\n","\n");text.replace('\r','\n');

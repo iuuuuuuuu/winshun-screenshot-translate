@@ -1231,7 +1231,7 @@ void App::translateWord(QString text,bool retainResult)
         settings["requestedChannelId"]=profile.value("channelId");settings["requestedModel"]=profile.value("model");
     }
     const auto parts=sentenceParts(text);
-    auto publish=[this,text,parts,context](const QJsonObject& data){
+    auto publish=[this,text,parts,context,epoch](const QJsonObject& data){
         auto nearby=context&&data.value("provider")=="ai"?context->snapshot():QJsonObject();
         auto before=nearby.value("before").toString(),after=nearby.value("after").toString();
         m_wordBackend.update({{"contextBefore",before},{"contextAfter",after},{"contextChars",before.size()+after.size()}});
@@ -1242,7 +1242,7 @@ void App::translateWord(QString text,bool retainResult)
                 {"targetStart",targetOffset},{"targetEnd",targetOffset+translated.size()}};
             if(at>=0)sourceOffset=at+parts[i].size();targetOffset+=translated.size()+1;
         }
-        m_wordBackend.update({{"translatedText",data.value("translated").toString()},{"alignmentSource",text},{"alignmentRows",rows},
+        m_wordBackend.update({{"resultRequest",QVariant::fromValue(epoch)},{"translatedText",data.value("translated").toString()},{"alignmentSource",text},{"alignmentRows",rows},
             {"provider",providerLabel(data)},{"providerNote",providerNote(data)},{"providerFallback",data.value("fallback").toBool()}});
     };
     background([this,services,settings,text,parts,cancel,epoch,publish,context]{

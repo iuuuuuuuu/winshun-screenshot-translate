@@ -91,7 +91,8 @@ Window {
                     font.pixelSize: 17; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; selectByMouse: true; persistentSelection: true
                     onTextChanged: if(!panel.syncing) { backend.action("input",text); panel.schedule() }
                     onInputMethodComposingChanged: { if(inputMethodComposing) { debounce.stop(); backend.action("input",text) } else panel.schedule() }
-                    onCursorRectangleChanged: {
+                    onCursorPositionChanged: {
+                        if (!activeFocus) return
                         if(cursorRectangle.y < inputScroll.contentY) inputScroll.contentY=cursorRectangle.y
                         else if(cursorRectangle.y + cursorRectangle.height > inputScroll.contentY + inputScroll.height) inputScroll.contentY=cursorRectangle.y + cursorRectangle.height - inputScroll.height
                     }
@@ -114,7 +115,7 @@ Window {
             Flickable {
                 id: translationScroll; visible: !backend.state.sentenceMode; x: 16; y: 42; width: parent.width-32; height: parent.height-76
                 contentWidth: width; contentHeight: Math.max(height,translated.contentHeight); clip: true; boundsBehavior: Flickable.StopAtBounds
-                TextEdit { id: translated; visible: !backend.state.sentenceMode; objectName: "panel-translation"; width: parent.width; height: Math.max(translationScroll.height,contentHeight); readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; color: Theme.text; selectionColor: Theme.textSelection; selectedTextColor: Theme.text; font.pixelSize: 17; text: backend.state.translatedText || "" }
+                TranslationText { id: translated; visible: !backend.state.sentenceMode; objectName: "panel-translation"; width: translationScroll.width - 8; height: Math.max(translationScroll.height,contentHeight); font.pixelSize: 17; rawText: backend.state.translatedText || "" }
                 Text { visible: !backend.state.translatedText; width: parent.width; wrapMode: Text.Wrap; color: backend.state.loading ? Theme.subtext : Theme.faint; font.pixelSize: 15; text: backend.state.loading ? panel.t("正在翻译…","Translating…") : panel.t("译文将在这里显示","Your translation appears here") }
             }
             ListView {
@@ -124,7 +125,7 @@ Window {
                 delegate: Column {
                     required property var modelData; width: sentences.width; spacing: 6
                     TextEdit { selectionColor: Theme.textSelection; selectedTextColor: Theme.text; width: parent.width; height: contentHeight; text: modelData.original; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; color: Theme.subtext; font.pixelSize: 14 }
-                    TextEdit { selectionColor: Theme.textSelection; selectedTextColor: Theme.text; width: parent.width; height: contentHeight; text: modelData.translated || panel.t("等待翻译…","Pending…"); readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; color: modelData.translated ? Theme.text : Theme.faint; font.pixelSize: 17 }
+                    TranslationText { width: parent.width; height: contentHeight; rawText: modelData.translated || panel.t("等待翻译…","Pending…"); color: modelData.translated ? Theme.text : Theme.faint; font.pixelSize: 17 }
                     Rectangle { width: parent.width; height: 1; color: Theme.cardBorder }
                 }
             }
@@ -231,7 +232,7 @@ Window {
         Flickable {
             id: definitionScroll; x: 16; y: 40; width: parent.width-32; height: parent.height-64
             contentWidth: width; contentHeight: Math.max(height,definition.contentHeight); clip: true; boundsBehavior: Flickable.StopAtBounds
-            TextEdit { selectionColor: Theme.textSelection; selectedTextColor: Theme.text; id: definition; objectName: "panel-definition"; width: parent.width; height: Math.max(definitionScroll.height,contentHeight); readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; color: Theme.text; font.pixelSize: 15; text: backend.state.definition || backend.state.definitionStatus || panel.t("词语显示词义与用法；句子可由已配置的 AI 渠道解释。","Words show meanings and usage; configured AI services can explain sentences.") }
+            TranslationText { id: definition; objectName: "panel-definition"; width: definitionScroll.width - 8; height: Math.max(definitionScroll.height,contentHeight); font.pixelSize: 15; rawText: backend.state.definition || backend.state.definitionStatus || panel.t("词语显示词义与用法；句子可由已配置的 AI 渠道解释。","Words show meanings and usage; configured AI services can explain sentences.") }
         }
         ListScrollBar { parent: definitions; anchors.top: definitionScroll.top; anchors.bottom: definitionScroll.bottom; anchors.right: parent.right; flickable: definitionScroll }
         Text { x: 16; anchors.bottom: parent.bottom; anchors.bottomMargin: 7; width: parent.width-32; elide: Text.ElideRight; text: backend.state.definitionProvider || ""; color: Theme.subtext; font.pixelSize: 11 }

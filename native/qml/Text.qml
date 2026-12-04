@@ -9,7 +9,7 @@ AdaptiveWindow {
     color: Theme.card
     Text {
         id: measure; visible: false; width: 278
-        text: textArea.text.slice(0, 4096); textFormat: Text.PlainText
+        text: textArea.plainText.slice(0, 4096); textFormat: Text.PlainText
         font: textArea.font; wrapMode: Text.Wrap
     }
     Item { anchors.fill: parent; focus: true; Keys.onEscapePressed: backend.action("close", null) }
@@ -34,7 +34,7 @@ AdaptiveWindow {
     MouseArea { x: 0; y: 0; width: parent.width-80; height: 44; onPressed: textWindow.startSystemMove() }
     ToolButton { objectName: "text-copy"; anchors.right: parent.right; anchors.rightMargin: 36; y: 8; glyph: "\uE8C8"
         tip: backend.state.chinese ? "复制选中内容或全部译文" : "Copy selection or translation"
-        onClicked: backend.action("copyText", textArea.selectedText || textArea.text) }
+        onClicked: backend.action("copyText", textArea.selectedText || textArea.rawText) }
     ToolButton { objectName: "text-close"; closeButton: true; anchors.right: parent.right; y: 8; glyph: "\uE8BB"; tipEnabled: false; onClicked: textWindow.hide() }
     Flickable {
         id: scroll
@@ -42,13 +42,12 @@ AdaptiveWindow {
         x: 18; y: 54; width: parent.width-36; height: parent.height-72
         contentWidth: width; contentHeight: textArea.height
         clip: true; boundsBehavior: Flickable.StopAtBounds
-        TextEdit {
+        TranslationText {
             id: textArea
             objectName: "text-content"
             width: scroll.width - 10; height: Math.max(scroll.height, contentHeight)
-            text: backend.state.translatedText; readOnly: true; selectByMouse: true; persistentSelection: true
-            textFormat: TextEdit.PlainText
-            color: Theme.text; font.family: "Segoe UI"; font.pixelSize: 16; wrapMode: TextEdit.Wrap
+            rawText: backend.state.translatedText || ""
+            color: Theme.text; font.pixelSize: 16; wrapMode: TextEdit.Wrap
             selectionColor: Theme.textSelection; selectedTextColor: Theme.text
         }
     }

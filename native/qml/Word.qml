@@ -18,13 +18,22 @@ AdaptiveWindow {
     property bool mirroringSelection: false
     property string selectionSide: ""
     property string pendingSelectionSide: ""
+    readonly property var resultRequest: backend.state.resultRequest || 0
+    // A partial result can be revised without starting a new request. Keep
+    // the reader's geometry through completion; only a new result resets it.
+    property real readingWidth: 0
+    property real readingHeight: 0
+    property real savedReadingY: 0
+    property bool revealed: false
+    onResultRequestChanged: resetReading()
+    readonly property var renderedAlignmentRows: mapTranslationRows()
     readonly property bool switchingProvider: !!backend.state.providerSwitching
     readonly property bool switchError: !!backend.state.providerSwitchError
     readonly property real footerHeight: switchingProvider || switchError ? 97 : 77
     readonly property real expandedSourceLimit: Math.max(60, Math.min(180, heightLimit * 0.32))
-    preferredWidth: 28 + Math.sqrt(1.5 * (Math.min(sourceMeasure.contentHeight, 66) * sourceMeasure.width
+    preferredWidth: readingWidth || 28 + Math.sqrt(1.5 * (Math.min(sourceMeasure.contentHeight, 66) * sourceMeasure.width
                                        + meaningMeasure.contentHeight * meaningMeasure.width))
-    contentHeight: sourceArea.height + contextArea.height + body.implicitHeight + 77 + footerHeight
+    contentHeight: readingHeight || sourceArea.height + contextArea.height + body.implicitHeight + 77 + footerHeight
     visible: false
     flags: Qt.Tool | Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | (acceptsInput ? 0 : Qt.WindowDoesNotAcceptFocus)
     // Keep the opaque backing store; App applies the same rounded window mask.
@@ -36,8 +45,25 @@ AdaptiveWindow {
     }
     Text {
         id: meaningMeasure; visible: false; width: 286
-        text: meaning.text.slice(0, 4096); textFormat: Text.PlainText
+        text: meaning.plainText.slice(0, 4096); textFormat: Text.PlainText
         font: meaning.font; wrapMode: Text.Wrap
+    }
+    function resetReading() {
+        if (scroll) scroll.contentY = 0
+        savedReadingY = 0; readingWidth = 0; readingHeight = 0; revealed = false
+    }
+    function holdReadingGeometry() {
+        if (!resetting && !readingWidth && meaning.rawText && backend.state.loading) {
+            readingWidth = width; readingHeight = height
+        }
+    }
+    function restoreReadingPosition() {
+        if (savedReadingY > 0) {
+            var y = Math.max(0, Math.min(savedReadingY, scroll.contentHeight - scroll.height))
+            // Do not interrupt wheel/touch momentum when an append kept the
+            // viewport in place already.
+            if (Math.abs(scroll.contentY - y) > 0.5) scroll.contentY = y
+        }
     }
     function keepCursorVisible() {
         if (!editor.activeFocus || !sourceExpanded) return
@@ -53,9 +79,24 @@ AdaptiveWindow {
         if (top < flick.contentY || bottom > flick.contentY + flick.height)
             flick.contentY = Math.max(0, Math.min(top - 8, flick.contentHeight - flick.height))
     }
+    function mapTranslationRows() {
+        var rows = backend.state.alignmentRows || []
+        if (!meaning || !meaning.rich) return rows
+        var mapped = [], targetOffset = 0
+        for (var i = 0; i < rows.length; ++i) {
+            var r = rows[i]
+            var snippet = backend.formatTranslation(meaning.rawText.slice(r.targetStart, r.targetEnd)).plain.trim()
+            var found = snippet.length ? meaning.plainText.indexOf(snippet, targetOffset) : -1
+            if (found < 0) continue
+            targetOffset = found + snippet.length
+            mapped.push({sourceStart: r.sourceStart, sourceEnd: r.sourceEnd,
+                         targetStart: found, targetEnd: targetOffset})
+        }
+        return mapped
+    }
     function matchingRows() {
         var base = backend.state.alignmentSource || "", current = editor.text
-        var rows = backend.state.alignmentRows || []
+        var rows = renderedAlignmentRows
         if (base === current) return rows
         var prefix = 0, suffix = 0, limit = Math.min(base.length, current.length)
         while (prefix < limit && base[prefix] === current[prefix]) ++prefix
@@ -63,7 +104,7 @@ AdaptiveWindow {
         var mapped = []
         for (var i = 0; i < rows.length; ++i) {
             var r = rows[i], shift = 0
-            if (base !== current && r.sourceEnd > prefix) {
+            if (r.sourceEnd > prefix) {
                 if (r.sourceStart < base.length - suffix) continue
                 shift = current.length - base.length
             }
@@ -73,7 +114,7 @@ AdaptiveWindow {
         return mapped
     }
     function mirrorSelection(side) {
-        if (mirroringSelection || syncingSource || resetting) return
+        if (mirroringSelection || syncingSource || resetting || meaning.updatingText) return
         var origin = side === "source" ? editor : meaning
         if (!origin.activeFocus) return
         selectionSide = side
@@ -97,7 +138,7 @@ AdaptiveWindow {
         mirroringSelection = false
     }
     function selectionChanged(side) {
-        if (!mirroringSelection && (side === "source" ? editor : meaning).activeFocus) {
+        if (!mirroringSelection && !meaning.updatingText && (side === "source" ? editor : meaning).activeFocus) {
             pendingSelectionSide = side; Qt.callLater(flushSelection)
         }
     }
@@ -118,7 +159,7 @@ AdaptiveWindow {
         blurSubmit.stop(); providerMenu.hide()
         acceptsInput = false; editor.focus = false; sourceExpanded = false; selectionSide = ""
         mirroringSelection = true; editor.deselect(); meaning.deselect(); mirroringSelection = false
-        syncSource(); scroll.contentY = 0; sourceScroll.contentY = 0
+        syncSource(); resetReading(); sourceScroll.contentY = 0
         resetting = false
     }
     function focusEditor() {
@@ -161,7 +202,7 @@ AdaptiveWindow {
         if (!syncingSource && visible)
             backend.action(editor.text !== sourceText || editor.inputMethodComposing ? "edit" : "cancelEdit", null)
     }
-    onSourceTextChanged: syncSource()
+    onSourceTextChanged: { syncSource(); resetReading() }
     onEditingChanged: if (!editing) syncSource()
     onVisibleChanged: {
         opening.stop()
@@ -244,7 +285,7 @@ AdaptiveWindow {
                 textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; selectByMouse: true; selectByKeyboard: true; persistentSelection: true
                 font.family: "Segoe UI"; font.pixelSize: 14; color: Theme.subtext
                 selectionColor: Theme.textSelection; selectedTextColor: Theme.text
-                onTextChanged: wordWindow.updateDraftState()
+                onTextChanged: { wordWindow.updateDraftState(); Qt.callLater(wordWindow.keepCursorVisible) }
                 onSelectionStartChanged: wordWindow.selectionChanged("source")
                 onSelectionEndChanged: wordWindow.selectionChanged("source")
                 onInputMethodComposingChanged: { wordWindow.updateDraftState(); if (!inputMethodComposing && !activeFocus) wordWindow.scheduleBlur() }
@@ -253,7 +294,7 @@ AdaptiveWindow {
                     else wordWindow.scheduleBlur()
                 }
                 TapHandler { acceptedButtons: Qt.LeftButton; onPressedChanged: if (pressed) wordWindow.focusEditor() }
-                onCursorRectangleChanged: Qt.callLater(wordWindow.keepCursorVisible)
+                onCursorPositionChanged: Qt.callLater(wordWindow.keepCursorVisible)
                 Keys.onEscapePressed: backend.action(wordWindow.editing ? "cancelEdit" : "close", null)
                 Keys.onReturnPressed: event => {
                     if (event.modifiers & Qt.ShiftModifier || inputMethodComposing) event.accepted = false
@@ -311,19 +352,30 @@ AdaptiveWindow {
         id: scroll; objectName: "word-scroll"
         x: 16; y: sourceArea.y + sourceArea.height + contextArea.height + 23; width: parent.width - 32; height: Math.max(28, parent.height - y - wordWindow.footerHeight - 8)
         contentWidth: width; contentHeight: body.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
-        onContentHeightChanged: if (!wordWindow.editing) contentY = 0
+        onMovementStarted: wordWindow.holdReadingGeometry()
+        onContentYChanged: if (contentY > 1 && !meaning.updatingText) wordWindow.holdReadingGeometry()
         Column {
             id: body; width: scroll.width; spacing: 10
-            TextEdit {
+            TranslationText {
                 id: meaning; objectName: "word-meaning"
                 width: parent.width - 8; height: visible ? contentHeight : 0; visible: !!backend.state.translatedText
-                text: backend.state.translatedText || ""; textFormat: TextEdit.PlainText
+                rawText: backend.state.translatedText || ""
+                onRawTextChanged: if (!rawText) wordWindow.resetReading()
+                onPresentationAboutToChange: wordWindow.savedReadingY = scroll.contentY
+                onPresentationUpdated: wordWindow.restoreReadingPosition()
                 readOnly: true; selectByMouse: true; selectByKeyboard: true; persistentSelection: true; wrapMode: TextEdit.Wrap
                 TapHandler { acceptedButtons: Qt.LeftButton; onPressedChanged: if (pressed) wordWindow.focusMeaning() }
                 onSelectionStartChanged: wordWindow.selectionChanged("target")
                 onSelectionEndChanged: wordWindow.selectionChanged("target")
-                font.family: "Segoe UI"; font.pixelSize: 16; color: Theme.text; selectionColor: Theme.textSelection; selectedTextColor: Theme.text
-                onTextChanged: { reveal.stop(); if (text && !backend.state.loading && wordWindow.animations && wordWindow.visible) reveal.restart(); else opacity = 1 }
+                font.pixelSize: 16; color: Theme.text; selectionColor: Theme.textSelection; selectedTextColor: Theme.text
+                onTextChanged: {
+                    if (!text) { reveal.stop(); opacity = 1 }
+                    else if (!wordWindow.revealed) {
+                        wordWindow.revealed = true
+                        if (!backend.state.loading && wordWindow.animations && wordWindow.visible) reveal.restart()
+                        else opacity = 1
+                    }
+                }
                 NumberAnimation { id: reveal; target: meaning; property: "opacity"; from: 0.35; to: 1; duration: 120; easing.type: Easing.OutCubic }
             }
             Row {
@@ -348,7 +400,9 @@ AdaptiveWindow {
             Text { width: parent.width; visible: !!backend.state.notice; text: backend.state.notice || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Theme.subtext; font.pixelSize: 12 }
         }
     }
-    ListScrollBar { objectName: "word-scrollbar"; flickable: scroll; anchors.right: scroll.right; anchors.top: scroll.top; anchors.bottom: scroll.bottom }
+    ListScrollBar { objectName: "word-scrollbar"; flickable: scroll; anchors.right: scroll.right; anchors.top: scroll.top; anchors.bottom: scroll.bottom
+        onInteractionStarted: wordWindow.holdReadingGeometry()
+    }
     Rectangle { x: 1; y: parent.height - wordWindow.footerHeight; width: parent.width - 2; height: 1; color: Theme.divider }
     Rectangle {
         id: providerButton; objectName: "word-provider-button"
