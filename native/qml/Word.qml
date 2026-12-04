@@ -30,7 +30,10 @@ AdaptiveWindow {
     readonly property bool switchingProvider: !!backend.state.providerSwitching
     readonly property bool switchError: !!backend.state.providerSwitchError
     readonly property real footerHeight: switchingProvider || switchError ? 97 : 77
-    readonly property real expandedSourceLimit: Math.max(60, Math.min(180, heightLimit * 0.32))
+    // Reserve the title, footer and optional context before dividing the
+    // reading area, including when streaming has already fixed the window size.
+    readonly property real readingAreaLimit: Math.max(0, (readingHeight || heightLimit) - 77 - footerHeight - contextArea.height)
+    readonly property real expandedSourceLimit: Math.max(24, Math.min(180, readingAreaLimit * 0.42))
     preferredWidth: readingWidth || 28 + Math.sqrt(1.5 * (Math.min(sourceMeasure.contentHeight, 66) * sourceMeasure.width
                                        + meaningMeasure.contentHeight * meaningMeasure.width))
     contentHeight: readingHeight || sourceArea.height + contextArea.height + body.implicitHeight + 77 + footerHeight

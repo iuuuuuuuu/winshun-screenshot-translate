@@ -169,15 +169,25 @@ void checkPaintedTextBlock(QQuickWindow* window,QQuickItem* item,int blockNumber
     auto document=quickDocument->textDocument();
     const auto block=document->findBlockByNumber(blockNumber);
     check(block.isValid()&&!block.text().isEmpty(),"visible text block exists");
-    const auto box=item->mapRectToScene(document->documentLayout()->blockBoundingRect(block));
-    const auto scale=window->devicePixelRatio();const auto image=window->grabWindow();
-    const auto pixels=QRectF(box.topLeft()*scale,box.size()*scale).toAlignedRect().intersected(image.rect());
-    const auto ink=item->property("color").value<QColor>();int count=0;
-    for(int y=pixels.top();y<=pixels.bottom();++y)for(int x=pixels.left();x<=pixels.right();++x){
-        const auto color=image.pixelColor(x,y);
-        if(std::abs(color.red()-ink.red())+std::abs(color.green()-ink.green())+std::abs(color.blue()-ink.blue())<90)++count;
-    }
-    check(count>20,"translation block actually paints text after document replacement");
+    QRectF box;int count=0;
+    // Document invalidation and scene-graph painting finish on different frames.
+    // Wait for actual visible pixels, with a bounded failure for stale rendering.
+    const auto painted=until([&]{
+        const auto image=window->grabWindow();const auto scale=window->devicePixelRatio();
+        box=item->mapRectToScene(document->documentLayout()->blockBoundingRect(block));
+        auto visible=box;
+        for(auto parent=item->parentItem();parent;parent=parent->parentItem())
+            if(parent->clip())visible=visible.intersected(parent->mapRectToScene(parent->boundingRect()));
+        const auto pixels=QRectF(visible.topLeft()*scale,visible.size()*scale).toAlignedRect().intersected(image.rect());
+        const auto ink=item->property("color").value<QColor>();count=0;
+        for(int y=pixels.top();y<=pixels.bottom();++y)for(int x=pixels.left();x<=pixels.right();++x){
+            const auto color=image.pixelColor(x,y);
+            if(std::abs(color.red()-ink.red())+std::abs(color.green()-ink.green())+std::abs(color.blue()-ink.blue())<90)++count;
+        }
+        return count>20;
+    },600);
+    if(!painted)throw std::runtime_error(QString("translation block actually paints text after document replacement: item=%1 block=%2 y=%3 height=%4 window=%5x%6 ink=%7")
+        .arg(item->objectName()).arg(blockNumber).arg(box.y()).arg(box.height()).arg(window->width()).arg(window->height()).arg(count).toStdString());
 }
 void editableSource(QQuickWindow* window,const QString& source)
 {
@@ -762,6 +772,22 @@ void Probe::run(App& app,const QJsonObject& params)
             translationScroll->setProperty("contentY",translationScroll->property("contentHeight").toDouble()-translationScroll->height());pump(30);
             check(toggle->mapToScene(QPointF())==togglePosition&&toggle->isVisible(),"collapse button remains fixed while source and translation scroll");
             check(sourceScroll->height()<=180&&translationScroll->height()>sourceScroll->height(),"translation retains more space than expanded source");
+            {
+                const auto available=word->property("availableArea");
+                QJsonArray smallAreas;
+                for(auto area:{QRect(0,0,640,480),QRect(0,0,640,400)}){
+                    word->setProperty("availableArea",area);pump(180);
+                    check(translationScroll->height()>sourceScroll->height()&&translationScroll->height()>=80,
+                          "expanded source leaves the majority of the reading area to translation on a small screen");
+                    check(translationScroll->y()+translationScroll->height()<=word->height()-word->property("footerHeight").toReal(),
+                          "small-screen translation remains above the toolbar");
+                    smallAreas.append(QJsonObject{{"areaHeight",area.height()},{"windowHeight",word->height()},
+                        {"sourceHeight",sourceScroll->height()},{"translationHeight",translationScroll->height()}});
+                }
+                word->grabWindow().save(out+"/word-expanded-small.png");
+                report["wordSmallScreenReadingAreas"]=smallAreas;
+                word->setProperty("availableArea",available);pump(180);
+            }
             word->grabWindow().save(out+"/word-expanded.png");click(word,toggle);pump(180);
             check(!word->property("sourceExpanded").toBool()&&sourceScroll->property("contentY").toDouble()==0,"fixed collapse button folds and resets source scrolling");
             {
@@ -782,11 +808,13 @@ void Probe::run(App& app,const QJsonObject& params)
                 check(meaning->property("plainText").toString().contains("重点内容 与 inline code"),"rendered selection uses plain visible text");
                 auto quickDocument=meaning->property("textDocument").value<QQuickTextDocument*>();
                 check(quickDocument&&quickDocument->textDocument()->firstBlock().blockFormat().headingLevel()==1,"heading renders in actual TextEdit document");
+                QMetaObject::invokeMethod(word,"resetReading");pump(40);
                 checkPaintedTextBlock(word,meaning);checkPaintedTextBlock(word,meaning,2);
                 QMetaObject::invokeMethod(meaning,"selectAll");
                 check(meaning->property("selectedText").toString().contains("int answer = 42;")&&!meaning->property("selectedText").toString().contains("**"),"rich text can be selected without Markdown markers");
                 for(auto theme:{"light","dark"}){
-                    app.appearance({{"theme",theme}});QMetaObject::invokeMethod(meaning,"deselect");pump(80);
+                    app.appearance({{"theme",theme}});QMetaObject::invokeMethod(meaning,"deselect");
+                    QMetaObject::invokeMethod(word,"resetReading");pump(80);
                     checkPaintedTextBlock(word,meaning);
                     word->grabWindow().save(out+"/word-rich-"+theme+".png");
                 }
@@ -800,6 +828,7 @@ void Probe::run(App& app,const QJsonObject& params)
                 QMetaObject::invokeMethod(word,"resetReading");
                 app.m_wordBackend.update({{"translatedText",translation}});pump(180);
                 check(!meaning->property("rich").toBool(),"new plain translation restores plain rendering");
+                QMetaObject::invokeMethod(word,"resetReading");pump(40);
                 checkPaintedTextBlock(word,meaning);
                 for(const auto file:{QStringLiteral("Text.qml"),QStringLiteral("Panel.qml")}){
                     Backend richBackend;richBackend.update({{"translatedText",huge},{"chinese",true},{"panelPage","translate"},{"sourceText","Source text"}});
